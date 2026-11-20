@@ -11,6 +11,10 @@ em dados/mensagens.csv cada mensagem que chega.
     python gravador.py --host broker.hivemq.com --equipe eq01     (broker publico, sem login)
 
 Com --usuario, a senha e pedida no terminal. Para parar: Ctrl+C.
+
+AP3 - canal de eventos: tambem assina ufpi-iot26/<equipe>/+/eventos. Quem observa o
+experimento publica o evento no instante em que ele acontece (veja evento.py) e o
+gravador o grava no MESMO mensagens.csv, com o relogio do computador (t_chegada).
 """
 import argparse, csv, getpass, os, ssl, time
 from datetime import datetime
@@ -50,7 +54,8 @@ def ao_conectar(cliente, userdata, flags, rc, props):
     print(f"[mqtt] conectado · o broker {guardava} a minha sessao")
     cliente.subscribe(f"ufpi-iot26/{equipe}/+/telemetria", qos=1)
     cliente.subscribe(f"ufpi-iot26/{equipe}/+/status", qos=1)
-    print(f"[mqtt] assinando ufpi-iot26/{equipe}/+/telemetria e .../+/status (QoS 1)")
+    cliente.subscribe(f"ufpi-iot26/{equipe}/+/eventos", qos=1)   # canal de eventos (evento.py), AP3
+    print(f"[mqtt] assinando ufpi-iot26/{equipe}/+/telemetria, .../status e .../eventos (QoS 1)")
 
 
 # ----------------------------------------------------------------- 2. a cada mensagem: gravar

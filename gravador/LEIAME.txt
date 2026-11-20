@@ -24,3 +24,11 @@ Rodar o relatorio (num segundo terminal, na mesma pasta)
 
 O CSV fica na pasta  dados\  (criada sozinha). Para abrir no Excel, COPIE o arquivo antes.
 Ajuda de cada programa:  python gravador.py --help   e   python qualidade.py --help
+
+AP3 - eventos do experimento (rotulo com erro de segundos)
+  evento.py      anota "o ar desligou agora" no mesmo relogio das leituras; o gravador grava no mesmo CSV
+  python evento.py ac_desligado --host ENDERECO --usuario eqNN --no no02 --sessao S2
+  python evento.py ac_desligado --local            (sem rede: grava dados\eventos_manual.csv)
+  python evento.py ac_desligado --simular          (so mostra o que enviaria)
+  Eventos de estado: ac_ligado, ac_desligado. De contexto: porta_aberta, porta_fechada, outro (--obs).
+  Depois da coleta: pipeline\ (limpar, sincronizar, janelar...). Veja AP3-roteiro-de-testes.md.
