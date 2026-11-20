@@ -32,9 +32,9 @@ Tudo roda da raiz do repositório com Python 3 e só a biblioteca padrão (o `gr
 
 ### 0.3 O que NÃO está pronto
 
-- **Firmware unificado** (DP-13 / CT-39): fila local, `boot`, timeout do DHT, `setTimeout` do MQTT, alarme da AP1 + modelo. O `firmware/sketch/sketch.ino` desta branch é só o do Lab 03 (162 linhas, sem alarme e sem sono). A base da AP1 **foi localizada** na branch `victor#sensores` (seção 0.5); falta juntar as duas.
+- **Firmware unificado** (DP-13 / CT-39): fila local, `boot`, timeout do DHT, `setTimeout` do MQTT, alarme da AP1 + modelo. O `firmware/sketch/sketch.ino` desta branch é só o do Lab 03 (162 linhas, sem alarme e sem sono). A base da AP1 **foi localizada** na branch `victor#sensores` (seção 0.5); falta juntar as duas. **Plano de construção, etapa a etapa: seção 3.1.**
 - **Lab 04 (Edge Impulse)**: **ainda não foi feito**. A ficha e o `.zip` não existem; planejamento na seção 4.F. O projeto do TermoLOG no Edge Impulse (modelo próprio) vem depois dele.
-- **Leitor de log no firmware**: o "contrato de log" da seção 3 ainda não foi implementado.
+- **Log serial no firmware**: o "contrato de log" (3.2) ainda não foi implementado.
 - **CT-31** (apagar pontos das janelas de teste): falta código (P2).
 
 ### 0.4 Números de conferência (campanha da AP2, 24/10)
@@ -183,7 +183,71 @@ python3 gravador/qualidade.py   dados/campanha2/mensagens_<quem>.csv --de 14:00 
 
 ---
 
-## 3. Contrato de log serial do firmware (para o firmware unificado)
+## 3. Firmware unificado: plano e contrato de log
+
+### 3.1 Plano de construção do firmware unificado (para quem for testar com a ESP)
+
+**Situação:** o código **não existe** [FALTA CÓDIGO]. Hoje há dois firmwares que não se falam: o do produto (AP1: alarme, sem rede) e o da campanha (Lab 03: rede, sem alarme). A AP3 não pode medir custo, autonomia nem latência num firmware que não é o do produto (DP-13). Este plano é para quem vai escrever **e testar na placa**: cada etapa termina com um teste e um commit.
+
+**Bancada:** ESP32 + DHT22 + buzzer (GPIO26) + LED de alarme (GPIO27) + LED de status (GPIO25); divisor de bateria no GPIO34 (opcional); medidor de corrente **na linha da bateria** para a etapa FW-7. Computador com o `gravador.py` e `pio` (ou Arduino IDE). `secrets.h` **fora do Git**.
+
+#### O que vem de onde
+
+| Peça | Vem de | O que muda |
+|---|---|---|
+| Pinos, mediana de 5, EMA, alarme por limiar, NVS e comandos `SET`/`SHOW` | AP1 (`victor#sensores:esp32_dht22.ino`) | o `delay(3000)` do alarme não pode bloquear a rede (usar `millis()`); janela de comandos de 4 s só no boot por energização (decisão 9) |
+| WiFi, NTP, MQTT com TLS, testamento, tópicos, payload JSON | Lab 03 (`firmware/sketch/sketch.ino`) | `seq` não pode voltar a 1 sem `boot`; `rssi_dbm` em toda mensagem; `setTimeout` configurável |
+| Fila, `boot` em NVS, características, modelo, log `[C]`/`[M]`/`[E]` | **novo** | seção 3.2 |
+
+#### Decisões de projeto (propostas; a equipe ratifica antes da FW-1)
+
+1. **Dois modos no mesmo código** (`#define MODO_CAMPANHA` / `MODO_PRODUTO`).
+   CAMPANHA: período 5 s, leitura única, rede sempre ligada, sem deep sleep (campanha 2 e testes de rede).
+   PRODUTO: período 600 s, mediana de 5 + EMA, deep sleep, publica antes de dormir.
+   Por quê: a mediana de 5 amostras leva 8,4 s, mais que o período de 5 s (DP-11); um modo único não existe.
+2. **O alarme por limiar não depende de rede nem de modelo** (RF-13). Roda logo depois da leitura, antes de qualquer conexão; usa a mediana no PRODUTO e a leitura única na CAMPANHA.
+3. **`boot` em NVS**, incrementado quando o despertar **não** for do temporizador (`esp_sleep_get_wakeup_cause()`). O `seq` recomeça a cada `boot` e `(id, boot, seq)` identifica a leitura. O `bootCount` da AP1 fica na RTC e não serve (0.5).
+4. **Fila local sem desgaste de flash e sem silêncio:** buffer circular de leituras compactas (`ts`, temperatura, umidade; ~8 B cada). CAMPANHA: em RAM, com ≥ 10 min de folga (120 posições a 5 s). PRODUTO: em `RTC_DATA_ATTR` (sobrevive ao sono, **não** ao corte de energia: declarar). Fila cheia = descarta a mais antiga **e conta** (`descartes=` no log). Drena em ordem, com o `ts` original, QoS 1.
+5. **Timeout do MQTT em tempo de execução** (`SET MQTT_TIMEOUT_MS=`; padrão 1000, como no Lab 03, até o CT-42 decidir), para o A/B sem recompilar.
+6. **DHT sem laço de reboot:** leitura com tempo limitado e erro devolvido; contagem de falhas seguidas (`SET FALHAS_N=`, proposta: 3). Ao atingir N: `[E] evento=falha_dht` e mensagem em `…/alerta`. Biblioteca: começar pela `DHTesp` (a do Lab 03); se o CT-05R ainda travar, limitar o tempo por tarefa/watchdog.
+7. **Payload:** `id`, `boot`, `seq`, `ts`, `temp_c`, `umid_pct` e `rssi_dbm` (este em **toda** mensagem). Mensagem sem leitura válida mantém `rssi_dbm` e some `temp_c`/`umid_pct` (como hoje; o `qualidade.py` já separa). Tópico novo `…/alerta` para falha do sensor e, depois, para a classe do modelo.
+8. **Características no nó com acumuladores** (n, Σt, Σv, Σtv, Σt², Σv², mín, máx): média, inclinação, amplitude e desvio sem guardar a série. É a mesma conta do `lib.caracteristicas` e vale **antes** de existir modelo (CT-23).
+9. **Janela de comandos do PRODUTO só no boot por energização:** economiza 4 s por ciclo (cerca de um terço dos ≈ 12,4 s acordado). Contrapartida: trocar a faixa exige EN ou corte de energia. Ratificar, porque mexe no CT-02R e na autonomia.
+
+#### Etapas (não pular; um commit por etapa)
+
+| Etapa | O que construir | Teste que fecha | Já destrava |
+|---|---|---|---|
+| **FW-0** | pasta `firmware/unificado/` (PlatformIO) com o Lab 03 compilando; AP1 trazida de `victor#sensores` | compila; liga e publica como no Lab 03 | — |
+| **FW-1** | AP1 portada para o modo CAMPANHA: leitura única, alarme por limiar, NVS, comandos; **sem rede** | **CT-02R, CT-03R, CT-04R** na bancada | grupo A |
+| **FW-2** | falha do DHT sem reboot + contador de falhas | **CT-05R** (DHT22 desconectado, 10 min) | H4, H9 |
+| **FW-3** | `boot` em NVS, `seq` por boot, log `[C]` | **CT-41** (EN e corte de energia); `stats_log.py --reinicios boot` | RF-12 |
+| **FW-4** | rede do Lab 03 integrada, `rssi_dbm` sempre, timeout configurável, log `[E]` | 1 h sem reboot espúrio (CT-39 parcial); **CT-42** (A/B 1 s × 5 s) | N1 |
+| **FW-5** | fila e drenagem | **CT-40** (WiFi caído 2 min: 0 perdas, contador local × CSV) | RF-12 |
+| **FW-6** | características no nó (+ `janela.h`) | **CT-23** (\|Δ\| ≤ 1e-3) | Cap. 5 |
+| **FW-7** | modo PRODUTO: mediana de 5, EMA, deep sleep, publicar antes de dormir, fila na RTC | **CT-01R** (≥ 25 ciclos a 600 s), **CT-07R**, CT-36 | RNF-01, RNF-12 |
+| **FW-8** | biblioteca do Edge Impulse: primeiro o `.zip` do Lab 04 (teste de fumaça: compila, cabe, roda), depois o modelo do TermoLOG; log `[M]` | **CT-32 a CT-35, CT-38** | Cap. 7 |
+| **FW-9** | tópico `…/alerta`, integração final | **CT-39** (1 h), **CT-43, CT-44**, `tag ap3-rc` | Cap. 9 |
+
+Os testes do grupo A (FW-1 e FW-2) e o CT-23 (FW-6) **não precisam de rede nem de modelo**: dá para fazê-los antes de o resto estar pronto.
+
+#### Para quem testa com a ESP
+
+- Antes de cada teste, anotar o hash do commit gravado (`git rev-parse --short HEAD`) e a etapa. Imprimir o hash no boot (passando `-D COMMIT=\"abc123\"` no `platformio.ini`) é a forma de não errar.
+- Guardar o log serial **inteiro** de cada ensaio (`pio device monitor | tee log_CTxx.txt`); os números do relatório saem dele com `stats_log.py`.
+- Falha também é resultado: anotar causa provável e próximo passo; não repetir até dar certo e esconder o que falhou.
+- Não editar à mão faixa, período ou timeout no código: usar `SET`/`SHOW`, para o log provar a configuração do ensaio.
+
+#### Riscos e pontos em aberto
+
+- **Core do Arduino:** o `platformio.ini` fixa `espressif32@8.0.0`; a biblioteca do Edge Impulse pode exigir o core 2.0.x (Lab 04). Resolver antes da FW-8.
+- **RAM com TLS:** o TLS é o maior consumidor suspeito de heap. Medir `heap_min` na FW-4 para saber se sobram os ≥ 100 KB do RNF-10 antes de colocar o modelo.
+- **`setInsecure()`:** vale na campanha; o certificado entra no CT-46 (30/11).
+- **ACL do broker:** `…/alerta` e `…/eventos` precisam ser permitidos ao usuário da equipe; conferir no piloto.
+- **Relógio:** sem NTP o `ts` fica nulo. O firmware deve **segurar** a leitura até o relógio acertar (com limite de tentativas) e contar `ts_nulo`, em vez de publicar nulo em silêncio.
+- **Fila na RTC** não sobrevive a corte de energia; declarar no Cap. 10.
+
+### 3.2 Contrato de log serial
 
 Para os testes de custo e integração produzirem números comparáveis, **toda medição sai por linhas `chave=valor`** que o `pipeline/stats_log.py` lê. Proposta (a equipe ratifica e o firmware implementa):
 
@@ -378,7 +442,7 @@ AP3 em **07/12**. Hoje, 20/11, a campanha 2 já está três dias atrasada em rel
 | 20–21/11 | ratificar DP-10 e DP-11 (seção 1); trazer o firmware da AP1 de `victor#sensores` para a base do unificado (0.5) | reunião da equipe |
 | 20–22/11 | **fazer o Lab 04** (4.F): ficha, `.zip` e a V1; é pré-requisito do Lab 05 | notebook, conta no Edge Impulse; sem placa |
 | 21–22/11 | **sessão piloto** (2.2): valida `evento.py`, gravador e pipeline com dados reais | placa + broker + 2 pessoas |
-| 22/11 | fechar o timeout/`boot`/fila no firmware (CT-39) para a campanha 2 não repetir a AP2 | firmware e placa |
+| 22/11 | etapas FW-0 a FW-5 do firmware unificado (3.1): timeout, `boot` e fila, para a campanha 2 não repetir a AP2 | firmware e placa |
 | 23/11 (Lab 05) | medir latência, RAM e consumo no ESP32 com a biblioteca do Lab 04 (`L04-ESP32`, CT-32…CT-36, CT-38) | placa, medidor, o `.zip` do Lab 04 |
 | 23–29/11 | **campanha 2** (≥ 3 sessões, ≥ 2 dias, ≥ 10 eventos) + CT-42 (A/B do timeout) | placa, ar-condicionado, termômetro |
 | 24/11–03/12 | pipeline + modelo (CT-18…CT-31) e regressões do grupo A | só computador (exceto grupo A) |
@@ -390,7 +454,7 @@ AP3 em **07/12**. Hoje, 20/11, a campanha 2 já está três dias atrasada em rel
 | Tipo | Itens |
 |---|---|
 | Só computador | **Lab 04** (4.F), pipeline (seção 2.4), CT-24 a CT-30, redação (seção 5), Edge Impulse |
-| Placa / firmware | firmware unificado, CT-05R, CT-23 (lado ESP32), CT-39…CT-44 |
+| Placa / firmware | firmware unificado (plano em 3.1), CT-05R, CT-23 (lado ESP32), CT-39…CT-44 |
 | Bancada e medição | CT-02R, CT-03R, CT-04R, CT-01R, CT-07R, CT-RNF04/05, CT-32…CT-38 |
 | Campo / campanha | sessões da campanha 2 (CT-45), diário, termômetro de referência, eventos |
 
