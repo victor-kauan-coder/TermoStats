@@ -191,6 +191,20 @@ class Metricas(unittest.TestCase):
         self.assertEqual(m["por_classe"][0]["revocacao"], 0.0)
         self.assertAlmostEqual(m["acerto"], 0.6)
 
+    def test_matriz_pronta_do_studio(self):
+        # mesma matriz do teste anterior (VP=6 FN=2 FP=1 VN=11), agora lida de um CSV de contagens
+        with tempfile.TemporaryDirectory() as d:
+            caminho = os.path.join(d, "m.csv")
+            with open(caminho, "w", encoding="utf-8") as f:
+                f.write(",falha,ok\nfalha,6,2\nok,1,11\n")
+            r = roda("metricas.py", "--matriz", caminho)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            esp = (6 * 11 - 1 * 2) / ((7 * 8 * 13 * 12) ** 0.5)
+            self.assertIn(f"MCC {esp:.3f}", r.stdout)
+            with open(caminho, "w", encoding="utf-8") as f:   # matriz com linhas em outra ordem: erro claro
+                f.write(",falha,ok\nok,1,11\nfalha,6,2\n")
+            self.assertNotEqual(roda("metricas.py", "--matriz", caminho).returncode, 0)
+
     def test_projecao_pela_prevalencia(self):
         sys.path.insert(0, AQUI)
         import metricas
