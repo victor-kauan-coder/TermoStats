@@ -24,16 +24,16 @@ Tudo roda da raiz do repositório com Python 3 e só a biblioteca padrão (o `gr
 | Gravador assina `…/+/eventos` | `gravador/gravador.py` | alterado; **não testado contra o broker** (sem `paho` nem credencial nesta máquina). Testar na sessão piloto |
 | Anotar eventos | `gravador/evento.py` | `--simular` e `--local` testados; publicação MQTT **não testada contra o broker** |
 | Relatório de qualidade | `gravador/qualidade.py` | agora separa mensagens com/sem grandezas, mostra `ts` nulo sempre, RSSI com o n e o aviso de amostra viesada, completude útil, reinício por `boot` |
-| Pipeline CT-18…CT-24 | `pipeline/limpar.py`, `sincronizar.py`, `janelar.py`, `vazamento.py` | rodam na campanha da AP2 e reproduzem os números da varredura; 12 testes automáticos (`python3 -m unittest discover -s pipeline -p "test_*.py"`), incluindo 3 sessões sintéticas |
-| Baseline e métricas | `pipeline/baseline.py`, `metricas.py` | testados com contas feitas à mão |
+| Pipeline CT-18…CT-24 | `pipeline/limpar.py`, `sincronizar.py`, `janelar.py`, `vazamento.py` | rodam na campanha da AP2 e reproduzem os números da varredura; 13 testes automáticos (`python3 -m unittest discover -s pipeline -p "test_*.py"`), incluindo 3 sessões sintéticas |
+| Baseline e métricas | `pipeline/baseline.py`, `metricas.py` | testados com contas feitas à mão; `metricas.py --matriz` lê direto a matriz de confusão do Edge Impulse (Lab 04) |
 | Gerador de `janela.h` | `pipeline/janela_h.py` | gera a janela e as respostas esperadas; o lado do ESP32 ainda não existe |
 | Estatística de log serial | `pipeline/stats_log.py` | testado com log sintético |
 | Wokwi | `firmware/diagram.json` | DHT22 movido do GPIO15 para o GPIO4, igual ao sketch (F3) |
 
 ### 0.3 O que NÃO está pronto
 
-- **Firmware unificado** (DP-13 / CT-39): fila local, `boot`, timeout do DHT, `setTimeout` do MQTT, alarme da AP1 + modelo. O `firmware/sketch/sketch.ino` desta branch é só o do Lab 03 (162 linhas); a base da AP1 (mediana, EMA, alarme, NVS, deep sleep) não está nesta branch. **Precisamos decidir de onde ela vem.**
-- **Modelo** (Edge Impulse): a ficha e o `.zip` do Lab 04 não estão nos arquivos.
+- **Firmware unificado** (DP-13 / CT-39): fila local, `boot`, timeout do DHT, `setTimeout` do MQTT, alarme da AP1 + modelo. O `firmware/sketch/sketch.ino` desta branch é só o do Lab 03 (162 linhas, sem alarme e sem sono). A base da AP1 **foi localizada** na branch `victor#sensores` (seção 0.5); falta juntar as duas.
+- **Lab 04 (Edge Impulse)**: **ainda não foi feito**. A ficha e o `.zip` não existem; planejamento na seção 4.F. O projeto do TermoLOG no Edge Impulse (modelo próprio) vem depois dele.
 - **Leitor de log no firmware**: o "contrato de log" da seção 3 ainda não foi implementado.
 - **CT-31** (apagar pontos das janelas de teste): falta código (P2).
 
@@ -51,6 +51,28 @@ Rode o pipeline na campanha da AP2 e confira. Se algum número não bater, **o c
 | `baseline.py` (resubstituição) | maioria: acerto 0,542, MCC 0 · limiar de inclinação: MCC 0,919 (**não vale como teste**) |
 
 O hash do `janelas.csv` usa a hora local; confira só entre computadores no mesmo fuso.
+
+### 0.5 Onde está cada firmware (varredura de todas as branches, 20/11)
+
+| Branch | O que tem | Papel |
+|---|---|---|
+| `victor#sensores` | `esp32_dht22.ino` (592 linhas): DHT22 no GPIO4, buzzer GPIO26, LED GPIO27, VBAT GPIO34, mediana de 5 + EMA (α = 0,30), NVS, comandos `SET`/`SHOW`/`RESET`/`CONFIG`, deep sleep; **sem rede**. Também `DHT11/src/main.cpp` (a mesma lógica com DHT11 e `TESTE_100_CICLOS 1`, modo acelerado de 1 s de sono), `DHT11/robustez.md`, `DHT11/teste_100_ciclos.log` e `Relatorio-TermoLOG-AP1.zip` | **firmware do produto (AP1, L1)**: base do firmware unificado |
+| `entrega-ap2`, `entrega-ap3`, `origin/lab3` | firmware do Lab 03: WiFi + MQTT/TLS, biblioteca `DHTesp`, leitura única, sem alarme, sem sono (em `lab3` fica em `wokwi/sketch/`) | **firmware da campanha (L2)** |
+| `origin/apendice_b` | ferramenta de medição HTTP/NTP do Apêndice B (menu serial, módulos `relogio`, `payload`, `calculo` com teste) | referência para NTP e JSON; não tem alarme |
+| `teste-ble`, `teste-esp-now` | testes de rádio (`sensor`, `gateway`, `pacote.h`) | L3–L5; não entram no unificado |
+| `atividades`, `felipe#lab2`, `victor#aula5` | labs 1 e 2 | sem relação com a AP3 |
+
+Para trazer a base da AP1 sem trocar de branch: `git show 'victor#sensores:esp32_dht22.ino' > firmware/ap1/esp32_dht22.ino` (o arquivo é o mesmo da branch; o último commit dele é de 19/09).
+
+**Fatos do firmware da AP1 que mudam os testes** (lidos no código):
+
+- Os comandos só são lidos nos **~4 s depois do boot** (`CONFIG_JANELA_MS`): `SET INTERVALO|INTERVALO_ALARME|TEMP_MIN|TEMP_MAX|UMID_MIN|UMID_MAX=<valor>`, `SHOW`, `CONFIG` e `RESET`. **`RESET` restaura os padrões de fábrica** (600 s, alarme a 60 s, 15–25 °C, 40–70 %): não é o botão de reinício.
+- `avaliarAlarme()` usa a **mediana**, não a EMA, e tem `delay(3000)` bloqueante: a latência do CT-03R não pode incluir esse pulso (I4 confirmado no código).
+- Tempo acordado antes de qualquer rede: 4 s de janela serial + 4 × 2,1 s entre as 5 amostras ≈ **12,4 s** (I6).
+- `bootCount`, a EMA e `falhasConsecutivas` ficam em `RTC_DATA_ATTR`: **zeram no corte de energia e no botão EN**. O `bootCount` conta despertares, não é um id de boot persistente. Para o campo `boot` (CT-41) é preciso um contador na NVS incrementado só quando o despertar **não** for do temporizador (`esp_sleep_get_wakeup_cause()`).
+- `falhasConsecutivas` é contada, mas **nada acontece** quando ela cresce (H9).
+- Laço de reboot do CT-05: segundo o `robustez.md` (ensaio com DHT11), a leitura trava até o watchdog reiniciar e o código nunca chega ao "Falha de leitura". A AP1 usa a biblioteca da Adafruit; o firmware do Lab 03 usa outra (`DHTesp`). Trocar a biblioteca ou limitar o tempo de leitura é o caminho, **mas é hipótese a testar** (CT-05R).
+- Ponto de extensão da rede: o comentário "publicar ANTES de dormir", depois de `avaliarAlarme()` e antes de `dormir()`. É ali que entram WiFi, MQTT/TLS e a inferência. Na campanha, o TLS levou ~3,2 s de mediana, que somam ao tempo acordado.
 
 ---
 
@@ -73,6 +95,7 @@ Recomendação: **evento + horizonte**, com o estado como controle. Exige evento
 ### 1.2 DP-11 — janela, passo e taxa
 
 - Coletar a **5 s** (para estudar a janela) e reamostrar a **600 s offline** para mostrar o que o produto veria. A 600 s, Nyquist = 20 min: um desligamento que sobe 2 °C em 6 min cabe em uma amostra.
+- **Reamostrar a 600 s offline não reproduz o sinal do produto.** O firmware da AP1 lê 5 amostras com 2,1 s entre elas (≈ 8,4 s), tira a mediana e aplica EMA; a 5 s de período isso é impossível (a mediana de 5 leva mais que o período). Então: coletar a 5 s com leitura única (firmware do Lab 03) e, para mostrar o que o produto veria, **ou** aplicar mediana + EMA offline sobre a série (declarando que é simulação) **ou** gravar um trecho a 600 s no próprio nó, com deep sleep. Declarar qual dos dois.
 - Janela inicial: 300 s, passo 150 s, completude ≥ 80 %. Variar uma coisa por vez no CT-29.
 - Se vocês adotarem outro horizonte ou janela, o `janelar.py` já aceita (`--janela --passo --horizonte`).
 
@@ -185,7 +208,7 @@ Limiares em *itálico* são propostas da varredura, não regras do curso.
 ### 4.A Regressão das pendências da AP1/AP2 — **todos [PLACA]**
 
 **CT-02R · RF-02 · P0 · trocar faixa sem recompilar**
-- Fazer: 10 trocas de faixa pelo comando `SET`, `SHOW` antes e depois, reiniciar **sem** regravar.
+- Fazer: nos ~4 s depois do boot, `SET TEMP_MIN=…` / `SET TEMP_MAX=…` (ou `UMID_*`), conferir com `SHOW`, reiniciar pelo botão **EN** (**não** pelo comando `RESET`, que restaura os padrões de fábrica) e conferir com `SHOW` de novo. 10 trocas, com valores diferentes a cada uma.
 - Olhar: quantas das 10 persistiram após o reinício.
 - Passa se: 10/10. Se falhar, registrar **a causa** (a AP1 só disse "não atende").
 - Guardar: captura serial de cada tentativa.
@@ -202,7 +225,7 @@ Limiares em *itálico* são propostas da varredura, não regras do curso.
 - Passa se: para em ≤ 1 ciclo.
 
 **CT-05R · CT-05 + H9/H10 · P0 · sensor desconectado**
-- Pré-requisito **[FALTA CÓDIGO]**: timeout menor que o watchdog e contagem de falhas seguidas.
+- Pré-requisito **[FALTA CÓDIGO]**: a causa do laço (AP1, `robustez.md`) é a leitura travar até o watchdog; testar uma biblioteca que devolva erro por timeout (a `DHTesp` do Lab 03) ou limitar o tempo de leitura, e agir quando `falhasConsecutivas` chegar a N (hoje só é contada).
 - Fazer: com **DHT22** (não DHT11), desconectar o dado e deixar 10 min.
 - Olhar: nº de reinícios no log (`boot` mudando, ou `rst:` no monitor); linha "falha de leitura"; após N falhas, alarme/aviso no tópico.
 - Passa se: 0 laços de reinício, falha impressa, aviso publicado após N falhas.
@@ -281,7 +304,7 @@ Medido × estimado × afirmado: cada célula diz de qual dos três vem.
 |---|---|---|---|---|
 | **CT-39** | **[FALTA CÓDIGO]** firmware unificado (mediana+EMA+alarme+NVS+MQTT+fila+boot+modelo) num **único** commit; rodar 1 h | `stats_log.py log.txt --reinicios boot` | compila e roda 1 h sem reinício espúrio | P0 |
 | **CT-40** | **[PLACA]** derrubar o WiFi por 2 min; comparar o contador local (`seq` no log) com o CSV | `qualidade.py … --de HH:MM --ate HH:MM` na janela do teste: `faltam` = 0, completude útil = 100 % | 0 leituras perdidas | P0 |
-| **CT-41** | **[PLACA]** EN pelo botão e corte de energia | `boot` muda; 0 duplicata e 0 perda falsa no `qualidade.py`; reinício detectado **sem** depender do `seq` voltar a 1 | `boot` distinto por reinício | P1 |
+| **CT-41** | **[PLACA]** EN pelo botão e corte de energia | `boot` muda; 0 duplicata e 0 perda falsa no `qualidade.py`; reinício detectado **sem** depender do `seq` voltar a 1. Atenção: o `bootCount` da AP1 fica na RTC e zera em EN/corte, então o `boot` precisa de contador na NVS (seção 0.5) | `boot` distinto por reinício | P1 |
 | **CT-42** | **[PLACA]** A/B do timeout MQTT: 1 s × 5 s, mesma carga, ≥ 1 h cada. Em `256dpi/MQTT`, `mqtt.setTimeout(ms)` (padrão 1000; conferir na biblioteca) | `python3 integracao/conta_reconexoes.py CSV` → **quedas por hora** antes e depois; latência ao broker | causa confirmada **ou refutada** (hoje é hipótese, N1) | P0 |
 | **CT-43** | **[PLACA]** evento real (AC desligado) → inferência no nó → publicação → painel | `latência = t_chegada(alerta no CSV) − ts(evento anotado com evento.py)`, ambos no relógio do computador; o erro é o tempo de reação de quem anotou (± 1–2 s) | classe correta e latência cronometrada | P0 |
 | **CT-44** | **[PLACA]** com o modelo ativo, forçar leitura fora da faixa | alarme local em 10/10; **nenhum falso alarme em 1 h estável** | 10/10 e 0 falsos | P1 |
@@ -289,6 +312,41 @@ Medido × estimado × afirmado: cada célula diz de qual dos três vem.
 | **CT-46** | opcional (30/11): broker próprio com autenticação; certificado verificado em vez de `setInsecure()` | conexão rejeitada sem credencial | P2 | P2 |
 
 Fecham-se junto: **N8** (o servidor derruba o lote com vários desvios — HTTP 500; corrigir ou declarar) e **N3** (CT-15 "atende" sem medir a farmácia: medir no local ou rebaixar para "atende em parte").
+
+### 4.F Lab 04 (Edge Impulse) — **ainda não feito**, só computador
+
+Aula 18, 16/11. Não tem entrega, mas a **ficha e o `.zip` são o ponto de partida do Lab 05 (23/11)** e alimentam os Caps. 6 e 7 (`Roteiro_Lab04_Edge_Impulse_16-11-2026.pdf`). Precisa de notebook com navegador e uma conta gratuita (studio.edgeimpulse.com) de **uma** pessoa da equipe; ~80 min. **Não usa dados do TermoLOG**: é um projeto público de reconhecimento de movimento (acelerômetro, 4 classes: `idle`, `snake`, `wave`, `updown`; `studio.edgeimpulse.com/public/14299/latest`).
+
+- **Variação da equipe:** equipe 1 faz a **V1 — janela curta** (*Window size* de 2000 para 1000 ms). Regra de ouro: só uma coisa muda.
+- Papéis sugeridos: piloto (mexe no Studio), leitor (lê o roteiro), escrivão (preenche a ficha).
+
+| ID | Etapa (tempo) | O que fazer | O que anotar | Pri. |
+|---|---|---|---|---|
+| **L04-REF** | E0–E5 (~47 min) | clonar o projeto como `lab04-eq01` e escolher o ESP32 como placa-alvo; ver a divisão Train/Test; no *Impulse* confirmar janela 2000 ms, passo 80 ms, 62,5 Hz e **apagar o bloco *Anomaly Detection (K-means)*** (*Save impulse*); *Spectral features* → *Generate features* e olhar o *Feature explorer*; treinar o *Classifier* **sem mudar nada**; *Model testing* → *Classify all* | placa-alvo; divisão Train/Test e se foi **por gravação ou por janela**; tempo e RAM das características; camadas e neurônios; acurácia de validação, matriz, **classe que mais erra e com qual**; tempo de inferência, RAM de pico e flash em **int8 e float32**; acurácia de teste | P0 |
+| **L04-VAR** | E6 (~25 min) | aplicar a **V1** (1000 ms), *Save impulse* → E3 → E4 → E5 | os mesmos números da referência; nº de janelas; **uma frase**: a mudança mexeu mais no acerto ou no custo? | P0 |
+| **L04-DEP** | E7 (~8 min) | *Deployment* → *Arduino library*; comparar *Quantized (int8)* × *Unoptimized (float32)* e *EON Compiler* × *TensorFlow Lite*; **Build** com int8 + EON | linha int8 + EON (tempo, RAM, flash); guardar o `.zip` (`ei-lab04-eq01-arduino-1.0.1.zip`) **fora do Git** (o `.gitignore` já ignora `*.zip`) e fotografar a ficha | P0 |
+| **L04-ESP32** | Opcional A, no Lab 05 **[PLACA]** | Arduino IDE com o pacote **esp32 2.0.x** (a 3.x dá erro de compilação com a biblioteca); exemplo `static_buffer`; colar uma janela real (*Live classification* → *Classify existing sample* → *Copy to clipboard*); monitor serial a 115200 | tempo de DSP e de classificação **medidos** ao lado do estimado do E7 (o "medido × estimado" do CT-35) | P1 |
+| **L04-PESSOA** | Bônus B (~10 min) | celular como dispositivo (*Devices* → *Connect a new device*), aceno de `wave` por 10 s | janelas de `wave` do celular classificadas como `wave`, de quantas | P2 |
+
+O projeto do PlatformIO fixa `espressif32@8.0.0`: **conferir qual core do Arduino isso traz** antes de usar a biblioteca do Edge Impulse no firmware (o Lab 04 avisa que a 3.x não compila).
+
+**Como o Lab 04 alimenta a AP3**
+
+| Do Lab 04 | Entra em | Como |
+|---|---|---|
+| V1 + frase "acerto ou custo" | CT-29, Cap. 6 | uma linha da tabela "mudança × acerto × custo"; a AP3 repete a lógica com os dados do TermoLOG |
+| int8 × float32, EON × TFLite (E4, E7) | CT-35 | são as colunas **estimadas**; o Lab 05 e o `L04-ESP32` dão o **medido** |
+| "Para os mestrandos" 1 (baseline) | CT-25 | acerto de quem responde sempre a classe mais frequente do teste (contagens em *Data acquisition*); comparar com a acurácia da referência |
+| "Para os mestrandos" 2 (MCC) | CT-27 | digitar a matriz do E5 **em contagens** (porcentagem × nº de janelas de cada classe de teste) num CSV e rodar `python3 pipeline/metricas.py --matriz matriz.csv`, uma para a referência e outra para a variação; a diferença de MCC é maior que a de acurácia? |
+| "Para os mestrandos" 3 (sobreposição) | CT-24 | janela de 2000 ms com passo de 80 ms se sobrepõe em **96 %**: por isso a divisão tem que ser por gravação/sessão, e é o que o `vazamento.py` confere |
+
+**Aviso de escopo:** os números do Lab 04 são de **outro problema** (acelerômetro). Citar como referência de método e de ordem de grandeza do custo, nunca como desempenho do TermoLOG.
+
+**Projeto próprio do TermoLOG no Edge Impulse** (depois do Lab 04):
+
+| ID | O que fazer | Pendência | Pri. |
+|---|---|---|---|
+| **EI-TERMOLOG** | criar o projeto e subir os trechos rotulados da campanha 2; repetir a receita do Lab 04 (janela → características → rede → teste) | **[FALTA CÓDIGO]** exportar do `pipeline/` um CSV por trecho rotulado (tempo em ms, `temp_c`, `umid_pct`); **conferir o formato do *uploader* na documentação do Edge Impulse**. O Studio faz o próprio janelamento, então janela e passo dele têm que bater com os do `janelar.py` (DP-11) para as contagens e o `vazamento.py` valerem. Fazer **cada amostra = um trecho de uma sessão**, para o Train/Test do Studio separar por sessão. Definir depois da DP-10 e da DP-12 | P0 |
 
 ---
 
@@ -317,10 +375,11 @@ AP3 em **07/12**. Hoje, 20/11, a campanha 2 já está três dias atrasada em rel
 
 | Quando | O que | Precisa de |
 |---|---|---|
-| 20–21/11 | ratificar DP-10 e DP-11 (seção 1); definir de onde vem o firmware da AP1; recuperar a ficha e o `.zip` do Lab 04 | reunião da equipe |
+| 20–21/11 | ratificar DP-10 e DP-11 (seção 1); trazer o firmware da AP1 de `victor#sensores` para a base do unificado (0.5) | reunião da equipe |
+| 20–22/11 | **fazer o Lab 04** (4.F): ficha, `.zip` e a V1; é pré-requisito do Lab 05 | notebook, conta no Edge Impulse; sem placa |
 | 21–22/11 | **sessão piloto** (2.2): valida `evento.py`, gravador e pipeline com dados reais | placa + broker + 2 pessoas |
 | 22/11 | fechar o timeout/`boot`/fila no firmware (CT-39) para a campanha 2 não repetir a AP2 | firmware e placa |
-| 23/11 (Lab 05) | medir latência, RAM e consumo no ESP32 com a biblioteca do Lab 04 (CT-32…CT-36, CT-38) | placa, medidor |
+| 23/11 (Lab 05) | medir latência, RAM e consumo no ESP32 com a biblioteca do Lab 04 (`L04-ESP32`, CT-32…CT-36, CT-38) | placa, medidor, o `.zip` do Lab 04 |
 | 23–29/11 | **campanha 2** (≥ 3 sessões, ≥ 2 dias, ≥ 10 eventos) + CT-42 (A/B do timeout) | placa, ar-condicionado, termômetro |
 | 24/11–03/12 | pipeline + modelo (CT-18…CT-31) e regressões do grupo A | só computador (exceto grupo A) |
 | 25/11, 30/11 | aulas de operação e de segurança → discussão de CT-31 e CT-46 | — |
@@ -330,7 +389,7 @@ AP3 em **07/12**. Hoje, 20/11, a campanha 2 já está três dias atrasada em rel
 
 | Tipo | Itens |
 |---|---|
-| Só computador | pipeline (seção 2.4), CT-24 a CT-30, redação (seção 5), Edge Impulse |
+| Só computador | **Lab 04** (4.F), pipeline (seção 2.4), CT-24 a CT-30, redação (seção 5), Edge Impulse |
 | Placa / firmware | firmware unificado, CT-05R, CT-23 (lado ESP32), CT-39…CT-44 |
 | Bancada e medição | CT-02R, CT-03R, CT-04R, CT-01R, CT-07R, CT-RNF04/05, CT-32…CT-38 |
 | Campo / campanha | sessões da campanha 2 (CT-45), diário, termômetro de referência, eventos |
@@ -342,6 +401,7 @@ AP3 em **07/12**. Hoje, 20/11, a campanha 2 já está três dias atrasada em rel
 - [ ] `tag ap3-rc` no firmware, `gravador/` e `pipeline/`; hash do commit citado no Cap. 4
 - [ ] `python3 -m unittest discover -s pipeline -p "test_*.py"` passando
 - [ ] Cada CT: requisito, commit, evidência, veredito (*atende* / *em parte* / *não atende com causa* / *não executado*)
+- [ ] Lab 04: ficha preenchida (foto), `.zip` guardado, V1 e a frase "acerto ou custo" no Cap. 6
 - [ ] Baseline publicado ao lado do modelo; teste aberto uma vez; `vazamento.py` aprovado
 - [ ] Tabela de custo com *medido × estimado × afirmado* e energia por inferência
 - [ ] Todo número com procedência e unidade; nenhuma lacuna interpolada
