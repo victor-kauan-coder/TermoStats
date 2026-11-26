@@ -1,8 +1,8 @@
 # TermoLOG · AP3 — roteiro de testes e de coleta
 
-Documento de trabalho da equipe (não entra no relatório). Atualizado em 20/11/2026, **depois** dos ajustes de código que não dependem da placa. Complementa `AP3-varredura-e-plano-de-testes.md` (que diz *o que* está pendente e *por quê*); este diz **como fazer, o que medir, como olhar o número e o que guardar**.
+Documento de trabalho da equipe (não entra no relatório). Atualizado em 20/11/2026, **depois** dos ajustes de código que não dependem da placa, e revisto em **25/11** com as decisões da equipe: **sem alarme local** (só notificação do servidor por Telegram e e-mail), **rádio LoRa** (DP-8 revista), **filtro = mediana de 5 da AP1, sem EMA**, **firmware do produto TermoLOG como base** (o "firmware unificado" saiu), **previsão de série temporal da temperatura, no servidor** (DP-9, DP-10), **produção a 600 s e modo de teste a 20/60 s só para a apresentação** (DP-11). A unificação dos repositórios (DP-16) ficou para depois. Complementa `AP3-varredura-e-plano-de-testes.md` (que diz *o que* está pendente e *por quê*); este diz **como fazer, o que medir, como olhar o número e o que guardar**.
 
-Tudo roda da raiz do repositório com Python 3 e só a biblioteca padrão (o `gravador.py` e o `evento.py` precisam de `pip install paho-mqtt`).
+Tudo roda da raiz do repositório com Python 3 e só a biblioteca padrão (o `gravador.py` e o `evento.py` sem `--local` precisam de `pip install paho-mqtt`; no produto da AP3 não há broker, então eles ficam para os dados da AP2 e para o `evento.py --local`).
 
 ---
 
@@ -21,21 +21,25 @@ Tudo roda da raiz do repositório com Python 3 e só a biblioteca padrão (o `gr
 
 | Peça | Onde | Estado |
 |---|---|---|
-| Gravador assina `…/+/eventos` | `gravador/gravador.py` | alterado; **não testado contra o broker** (sem `paho` nem credencial nesta máquina). Testar na sessão piloto |
+| Gravador assina `…/+/eventos` | `gravador/gravador.py` | alterado; **não testado contra o broker**. Na AP3 só serve para o firmware do Lab 03 (histórico); a coleta da AP3 usa o `importar_api.py` |
 | Anotar eventos | `gravador/evento.py` | `--simular` e `--local` testados; publicação MQTT **não testada contra o broker** |
 | Relatório de qualidade | `gravador/qualidade.py` | agora separa mensagens com/sem grandezas, mostra `ts` nulo sempre, RSSI com o n e o aviso de amostra viesada, completude útil, reinício por `boot` |
 | Pipeline CT-18…CT-24 | `pipeline/limpar.py`, `sincronizar.py`, `janelar.py`, `vazamento.py` | rodam na campanha da AP2 e reproduzem os números da varredura; 13 testes automáticos (`python3 -m unittest discover -s pipeline -p "test_*.py"`), incluindo 3 sessões sintéticas |
 | Baseline e métricas | `pipeline/baseline.py`, `metricas.py` | testados com contas feitas à mão; `metricas.py --matriz` lê direto a matriz de confusão do Edge Impulse (Lab 04) |
 | Gerador de `janela.h` | `pipeline/janela_h.py` | gera a janela e as respostas esperadas; o lado do ESP32 ainda não existe |
 | Estatística de log serial | `pipeline/stats_log.py` | testado com log sintético |
-| Wokwi | `firmware/diagram.json` | DHT22 movido do GPIO15 para o GPIO4, igual ao sketch (F3) |
+| Wokwi | `firmware/diagram.json` | DHT22 movido do GPIO15 para o GPIO4, igual ao sketch (F3). Vale só para o firmware do Lab 03 (histórico): no produto, o DHT22 fica no GPIO22 |
+| Importar da API | `integracao/importar_api.py` | leituras (e comandos do painel, como eventos) da API do TermoLOG → `mensagens_api.csv` no formato do gravador; 4 testes sem rede (`python3 -m unittest discover -s integracao -p "test_*.py"`), incluindo o `limpar.py` de ponta a ponta. **Não testado contra uma API rodando** |
+| Firmware do produto | `ES2-UFPI/TermoLOG` `main` `8b1ad35` + `firmware/termolog-adaptacoes/` | base pronta (rede LoRa, fila, NTP, HTTPS); patches da AP3 preparados, **não testados em placa** (seção 3) |
 
 ### 0.3 O que NÃO está pronto
 
-- **Firmware unificado** (DP-13 / CT-39): fila local, `boot`, timeout do DHT, `setTimeout` do MQTT, alarme da AP1 + modelo. O `firmware/sketch/sketch.ino` desta branch é só o do Lab 03 (162 linhas, sem alarme e sem sono). A base da AP1 **foi localizada** na branch `victor#sensores` (seção 0.5); falta juntar as duas. **Plano de construção, etapa a etapa: seção 3.1.**
-- **Lab 04 (Edge Impulse)**: **ainda não foi feito**. A ficha e o `.zip` não existem; planejamento na seção 4.F. O projeto do TermoLOG no Edge Impulse (modelo próprio) vem depois dele.
-- **Log serial no firmware**: o "contrato de log" (3.2) ainda não foi implementado.
-- **CT-31** (apagar pontos das janelas de teste): falta código (P2).
+- **Coleta contínua a 600 s**: não começou, e é o caminho crítico (cada dia rende 144 leituras; o plano pede ≥ 5 dias).
+- **Patches do firmware aplicados e testados em placa** (seção 3.1): filtro da DP-15 e log estruturado.
+- **Código da previsão** [FALTA CÓDIGO]: `pares.py` (CT-21), separação temporal (CT-24), baselines e métricas de regressão (CT-25, CT-27) e o serviço de previsão no servidor (CT-43).
+- **Issue no TermoLOG**: o servidor avisar quando um sensor fica mudo (CT-05R).
+- **Lab 04 (Edge Impulse)**: **ainda não foi feito** em 20/11 (confirmar). É atividade do curso; para o TermoLOG, serve só à estimativa opcional do CT-35.
+- **Leitor das amostras brutas** do `[C]` para o CT-RNF05.
 
 ### 0.4 Números de conferência (campanha da AP2, 24/10)
 
@@ -56,18 +60,19 @@ O hash do `janelas.csv` usa a hora local; confira só entre computadores no mesm
 
 | Branch | O que tem | Papel |
 |---|---|---|
-| `victor#sensores` | `esp32_dht22.ino` (592 linhas): DHT22 no GPIO4, buzzer GPIO26, LED GPIO27, VBAT GPIO34, mediana de 5 + EMA (α = 0,30), NVS, comandos `SET`/`SHOW`/`RESET`/`CONFIG`, deep sleep; **sem rede**. Também `DHT11/src/main.cpp` (a mesma lógica com DHT11 e `TESTE_100_CICLOS 1`, modo acelerado de 1 s de sono), `DHT11/robustez.md`, `DHT11/teste_100_ciclos.log` e `Relatorio-TermoLOG-AP1.zip` | **firmware do produto (AP1, L1)**: base do firmware unificado |
+| **`ES2-UFPI/TermoLOG` `main` (`8b1ad35`)** | `firmware/termolog/no_borda` (DHT22 no GPIO22, LoRa, IR, deep sleep, média de 5 em 60 s) e `no_central` (LoRa, fila LittleFS, NTP, HTTPS, heartbeat, backoff); backend com faixa por sala, alertas, Telegram e e-mail | **firmware do produto** (L5 atualizado): base da AP3, com os patches da seção 3 |
+| `victor#sensores` | `esp32_dht22.ino` (592 linhas): DHT22 no GPIO4, buzzer GPIO26, LED GPIO27, VBAT GPIO34, mediana de 5 + EMA (α = 0,30), NVS, comandos `SET`/`SHOW`/`RESET`/`CONFIG`, deep sleep; **sem rede**. Também `DHT11/src/main.cpp` (a mesma lógica com DHT11 e `TESTE_100_CICLOS 1`, modo acelerado de 1 s de sono), `DHT11/robustez.md`, `DHT11/teste_100_ciclos.log` e `Relatorio-TermoLOG-AP1.zip` | **firmware da AP1 (L1)**: origem do filtro (mediana de 5); o alarme e os comandos `SET` não seguem |
 | `entrega-ap2`, `entrega-ap3`, `origin/lab3` | firmware do Lab 03: WiFi + MQTT/TLS, biblioteca `DHTesp`, leitura única, sem alarme, sem sono (em `lab3` fica em `wokwi/sketch/`) | **firmware da campanha (L2)** |
 | `origin/apendice_b` | ferramenta de medição HTTP/NTP do Apêndice B (menu serial, módulos `relogio`, `payload`, `calculo` com teste) | referência para NTP e JSON; não tem alarme |
-| `teste-ble`, `teste-esp-now` | testes de rádio (`sensor`, `gateway`, `pacote.h`) | L3–L5; não entram no unificado |
+| `teste-ble`, `teste-esp-now` | testes de rádio (`sensor`, `gateway`, `pacote.h`) | L4; histórico da AP2 |
 | `atividades`, `felipe#lab2`, `victor#aula5` | labs 1 e 2 | sem relação com a AP3 |
 
 Para trazer a base da AP1 sem trocar de branch: `git show 'victor#sensores:esp32_dht22.ino' > firmware/ap1/esp32_dht22.ino` (o arquivo é o mesmo da branch; o último commit dele é de 19/09).
 
-**Fatos do firmware da AP1 que mudam os testes** (lidos no código):
+**Fatos do firmware da AP1** (lidos no código; valem para entender a AP1 e o filtro, já que alarme e comandos `SET` saíram do produto):
 
 - Os comandos só são lidos nos **~4 s depois do boot** (`CONFIG_JANELA_MS`): `SET INTERVALO|INTERVALO_ALARME|TEMP_MIN|TEMP_MAX|UMID_MIN|UMID_MAX=<valor>`, `SHOW`, `CONFIG` e `RESET`. **`RESET` restaura os padrões de fábrica** (600 s, alarme a 60 s, 15–25 °C, 40–70 %): não é o botão de reinício.
-- `avaliarAlarme()` usa a **mediana**, não a EMA, e tem `delay(3000)` bloqueante: a latência do CT-03R não pode incluir esse pulso (I4 confirmado no código).
+- `avaliarAlarme()` usa a **mediana**, não a EMA, e tem `delay(3000)` bloqueante: explica a ambiguidade da latência medida na AP1 (I4). O alarme saiu do produto (DP-14).
 - Tempo acordado antes de qualquer rede: 4 s de janela serial + 4 × 2,1 s entre as 5 amostras ≈ **12,4 s** (I6).
 - `bootCount`, a EMA e `falhasConsecutivas` ficam em `RTC_DATA_ATTR`: **zeram no corte de energia e no botão EN**. O `bootCount` conta despertares, não é um id de boot persistente. Para o campo `boot` (CT-41) é preciso um contador na NVS incrementado só quando o despertar **não** for do temporizador (`esp_sleep_get_wakeup_cause()`).
 - `falhasConsecutivas` é contada, mas **nada acontece** quando ela cresce (H9).
@@ -76,189 +81,159 @@ Para trazer a base da AP1 sem trocar de branch: `git show 'victor#sensores:esp32
 
 ---
 
-## 1. Duas decisões que travam a campanha 2
+## 1. Decisões que definem a coleta e o modelo (tomadas em 25/11)
 
-Decidir **antes** de coletar, porque definem o rótulo e o protocolo. Posso redigir as DPs no formato do Cap. 3 para vocês ratificarem.
+### 1.1 DP-10 — o que o modelo prevê
 
-### 1.1 DP-10 — o que o modelo deve prever? (a mais importante)
+**Previsão de série temporal:** a temperatura da sala *h* minutos à frente, a partir das leituras anteriores (regressão).
 
-Na AP2, o rótulo era `ar_ligado`/`ar_desligado`: o **estado** do cômodo. O `baseline.py` mostrou o problema: um limiar numa só característica (a inclinação da temperatura) já separa os dois estados com MCC 0,92 em resubstituição, porque a inclinação *é o efeito* do estado. Um modelo que só "reconhece" o estado vence um baseline trivial sem ser útil. A meta do produto é **avisar antes de a leitura sair da faixa**.
+Na AP2, o rótulo era o **estado** do cômodo (`ar_ligado`/`ar_desligado`). O `baseline.py` mostrou o problema: um limiar só na inclinação já separava os estados com MCC 0,92 em resubstituição, porque a inclinação *é o efeito* do estado. A previsão foge disso:
+- o alvo é a própria temperatura medida, e não há rótulo manual;
+- o baseline honesto é a **persistência** ("daqui a *h* min a temperatura é a de agora");
+- o modelo só vale se errar menos que ela.
 
-| Opção | Rótulo (`janelar.py`) | Quando faz sentido |
+| Item | Escolha inicial | Onde muda |
 |---|---|---|
-| Estado | `--rotulo estado` | só para mostrar o pipeline funcionando; o baseline vai quase empatar |
-| Evento + horizonte | `--rotulo horizonte --evento-alvo ac_desligado --horizonte 600` | a janela é positiva se o desligamento vem nos próximos 600 s: é o que o produto precisa |
-| Anomalia | treinar só em "normal" | poucos eventos; o rótulo vira só "normal" |
+| Alvo | temperatura em *t* + *h* | — |
+| Horizonte *h* | **30 min** (3 passos a 600 s): dá tempo de agir antes de a sala sair da faixa | CT-22, CT-29 |
+| Entradas | última leitura, média e **inclinação (°C/min)** dos últimos 30–60 min, umidade; definidas **em tempo físico** (DP-11) | CT-29 |
+| Baselines | persistência, média dos últimos 30 min, tendência linear | CT-25 |
+| Modelos | regressão linear com atrasos; depois árvore (*gradient boosting*) ou MLP pequena, só se o erro cair claramente | DP-12, CT-29 |
+| Métricas | MAE, RMSE, **erro máximo**; erro perto das trocas do AC à parte | CT-27 |
+| Separação | **temporal**: treino nos primeiros dias, validação no seguinte, teste nos últimos; *walk-forward* por dia | CT-24, CT-26, CT-30 |
+| Onde roda | **no servidor** (DP-9), em Python, a cada leitura nova | CT-32, CT-43 |
 
-Recomendação: **evento + horizonte**, com o estado como controle. Exige eventos espaçados mais que o horizonte (≥ 15 min entre desligamentos, com horizonte de 10 min).
+Os eventos do AC (anotados com `evento.py --local` ou pelo painel) **não são rótulo**. Eles servem para mostrar onde o modelo erra: ele não tem como prever o clique do controle, só a tendência depois.
 
-### 1.2 DP-11 — janela, passo e taxa
+### 1.2 DP-11 — taxas
 
-- Coletar a **5 s** (para estudar a janela) e reamostrar a **600 s offline** para mostrar o que o produto veria. A 600 s, Nyquist = 20 min: um desligamento que sobe 2 °C em 6 min cabe em uma amostra.
-- **Reamostrar a 600 s offline não reproduz o sinal do produto.** O firmware da AP1 lê 5 amostras com 2,1 s entre elas (≈ 8,4 s), tira a mediana e aplica EMA; a 5 s de período isso é impossível (a mediana de 5 leva mais que o período). Então: coletar a 5 s com leitura única (firmware do Lab 03) e, para mostrar o que o produto veria, **ou** aplicar mediana + EMA offline sobre a série (declarando que é simulação) **ou** gravar um trecho a 600 s no próprio nó, com deep sleep. Declarar qual dos dois.
-- Janela inicial: 300 s, passo 150 s, completude ≥ 80 %. Variar uma coisa por vez no CT-29.
-- Se vocês adotarem outro horizonte ou janela, o `janelar.py` já aceita (`--janela --passo --horizonte`).
+- **Produção: 600 s** (RF-01 da AP1). É nessa série que o modelo é treinado e avaliado. Consequência: a 600 s o modelo vê a **tendência lenta** (Nyquist de 20 min), não o degrau de 6 min logo depois de uma troca do AC. Declarar isso no Cap. 5.
+- **Teste: 20 s ou 60 s**, **só para a apresentação** e para os testes de bancada (CT-03R, CT-05R, CT-40, CT-48). É outra compilação do nó de borda (`-D JANELA_ENVIO_S=20` ou `60`; o mínimo é 15 s). Rodar em **outro sensor** cadastrado ou em outro período, para não misturar taxas na série de produção.
+- **Modelo nas duas taxas:** com as entradas e o *h* em **tempo físico** (minutos, °C/min), o mesmo modelo serve às duas taxas; o CT-48 confere o erro. Se não servir, a apresentação mostra a cadeia ao vivo no modo de teste e a previsão sobre a série de 600 s gravada.
 
 ---
 
-## 2. Campanha 2: protocolo e como juntar os dados
+## 2. Coleta da AP3: protocolo e como juntar os dados
 
 ### 2.1 Requisitos mínimos (propostos — ratificar com o docente)
 
-- **≥ 3 sessões em ≥ 2 dias**, cada uma com ≥ 1 h sem evento e ≥ 3 desligamentos; **≥ 10 eventos no total** (2 sessões de treino, 1 de validação, 1 de teste).
-- **Termômetro de referência** ao lado do DHT22 (serve também ao CT-RNF04).
-- **RSSI contínuo**, não só nas falhas (exige o firmware publicar `rssi_dbm` em toda mensagem).
-- **Diário e ficha** como no Apêndice F da AP2, mais início/fim de cada sessão e distância do nó ao aparelho.
-- Completude ≥ 95 % das leituras esperadas, **só contando leituras com grandezas** (RNF-13). Na AP2 foram 60,6 %. A hipótese é o timeout de 1 s do cliente MQTT (N1/CT-42); sem corrigir, a campanha 2 repete a AP2.
+- **Coleta contínua a 600 s** com o firmware de produção, começando **já** (cada dia rende 144 leituras): ≥ **5 dias** completos para treino (3), validação (1) e teste (1). Com menos, usar *walk-forward* (CT-30) e declarar.
+- **Uso normal da sala**, sem roteiro: o AC liga e desliga como no dia a dia. Anotar as trocas (`evento.py --local` ou pelo painel) só para explicar o erro.
+- **Backend e nó central ligados o tempo todo.** O `importar_api.py` roda uma vez por dia, e o CSV é guardado.
+- **Completude ≥ 95 % por dia**, contando as leituras gravadas na API (RNF-13). Há fila no nó central e 3 tentativas com ack no LoRa; a perda que sobra é a do enlace, contada no `[C]` (`ack=0`) e no CT-47.
+- **RSSI contínuo**: log `[R]` do nó central por pelo menos 1 dia.
+- **Termômetro de referência** ao lado do DHT22 em pelo menos uma sessão (CT-RNF04).
+- **Diário**: início, quedas de energia, mudanças de posição dos nós, trocas do AC lembradas depois (com o erro estimado).
 
-### 2.2 Sessão piloto (fazer primeiro, 1 h, 1 desligamento)
+### 2.2 Primeiro dia (fazer já)
 
-Não depende do firmware unificado: roda com o firmware do Lab 03 e testa a cadeia nova de ponta a ponta.
+1. Aplicar os patches (seção 3.1), compilar o nó de borda a 600 s (padrão de produção: `-D JANELA_ENVIO_S=600`) e o nó central, e gravar os dois.
+2. Subir o backend e cadastrar sala, sensor e gateway. Conferir no painel a primeira leitura.
+3. Por 1 h, gravar a serial dos dois nós (`pio device monitor -f time | tee logs/borda_D1.txt`, idem `central_D1.txt`). Conferir:
+   - `[E] evento=boot` e `[E] evento=firmware`;
+   - um `[C]` a cada 600 s com `ack=1`;
+   - um `[R]` por pacote no nó central.
+4. Depois de 24 h: `python3 integracao/importar_api.py --api URL --email EMAIL --sensor ID --inicio "…" --fim "…" dados/coleta_ap3` e passar o pipeline (2.4).
 
-1. Sincronizar o relógio do computador (`timedatectl`; no Windows "sincronizar agora").
-2. Terminal 1: `python3 gravador/gravador.py --host ENDERECO --usuario eq01`
-   Confirmar a linha `assinando … .../eventos`.
-3. Terminal 2, no instante em que o ar desligar: `python3 gravador/evento.py ac_desligado --host ENDERECO --usuario eq01 --no no02 --sessao S0`
-   Se esqueceu: `--atraso 20` (o evento foi há 20 s; vira incerteza do rótulo).
-4. Conferir que o evento apareceu no `gravador/dados/mensagens.csv` (topico `…/eventos`).
-5. Passar o pipeline (seção 2.4) e ver se `janelar.py` lista o evento e rotula janelas.
-
-**Passa se:** o evento aparece no CSV com o `ts` do relógio do computador e o `janelar.py` imprime `evento HH:MM:SS ac_desligado (+-0 s, mqtt)`. Se o broker recusar o tópico (ACL do usuário da equipe), usar `--local` e avisar o docente.
+**Passa se:** ≈ 144 leituras em 24 h, `limpar.py` com 0 ilegíveis e `sincronizar.py --periodo 600` com completude ≥ 95 %.
 
 ### 2.3 Estrutura de pastas
 
 ```
-dados/campanha2/
-  mensagens_<quem>.csv      cada gravador, copiado de gravador/dados/mensagens.csv (nome único por computador)
-  eventos_manual.csv        cópia de gravador/dados/eventos_manual.csv (só se usaram --local)
-  sessoes.csv               uma linha por sessão (modelo abaixo)
-  diario.md                 horários, posição do nó, quem anotou, imprevistos
+dados/coleta_ap3/
+  mensagens_api.csv         gerado pelo integracao/importar_api.py (um por dia: mensagens_api_DD-MM.csv)
+  eventos_manual.csv        trocas do AC (evento.py --local), só para análise do erro
+  logs/                     serial dos nós, gravada com -f time
+  diario.md                 quedas, mudanças, anotações
   saida/                    gerada pelo pipeline (não editar à mão)
+dados/teste_bancada/        sessões no modo de teste (20 s/60 s), separadas da série de produção
 ```
 
-`sessoes.csv` (horários no fuso local; `estado_inicial` é obrigatório para rotular antes do 1º evento):
-
-```
-sessao,inicio,fim,estado_inicial,posicao_no,obs
-S1,2026-11-28 14:00:00,2026-11-28 15:30:00,ar_ligado,1 m do split,
-S2,2026-11-28 16:00:00,2026-11-28 17:30:00,ar_ligado,1 m do split,
-S3,2026-11-29 10:00:00,2026-11-29 11:30:00,ar_ligado,2 m do split,
-```
-
-Regras ao coletar:
-- **Dois computadores gravando ao mesmo tempo é bom**: o `limpar.py` remove a duplicata por `(id, ts)` e uma queda de um gravador é coberta pelo outro. Cada um copia o seu CSV com nome próprio.
-- O gravador **acrescenta** ao mesmo arquivo em toda execução: copiar ao fim de cada dia, não apagar o original antes de conferir.
+Regras:
+- A fonte da verdade das leituras é o **banco da API**. Os CSV diários se sobrepõem sem problema: o `limpar.py` tira a duplicata por `(id, ts)`.
 - Nunca editar o `mensagens*.csv`. Erros de anotação se corrigem em `eventos_manual.csv` (com observação).
+- Guardar os logs seriais **brutos**: eles são o segundo caminho de contagem (`[C]` com `ack=1` × leituras na API).
 
 ### 2.4 Rodar o pipeline (sempre nesta ordem)
 
 ```bash
-mkdir -p dados/campanha2/saida
-python3 pipeline/limpar.py      dados/campanha2 | tee dados/campanha2/saida/limpeza.txt
-python3 pipeline/sincronizar.py dados/campanha2 | tee dados/campanha2/saida/grade.txt
-python3 pipeline/janelar.py     dados/campanha2 --rotulo horizonte --evento-alvo ac_desligado --horizonte 600 | tee dados/campanha2/saida/janelas.txt
-python3 pipeline/janelar.py     dados/campanha2 --rotulo horizonte --evento-alvo ac_desligado --horizonte 600 --sensibilidade 5,10,30 | tee dados/campanha2/saida/sensibilidade.txt
-python3 gravador/qualidade.py   dados/campanha2/mensagens_<quem>.csv --de 14:00 --ate 15:30 | cut -c1-160 | tee dados/campanha2/saida/qualidade_S1.txt
+mkdir -p dados/coleta_ap3/saida
+python3 integracao/importar_api.py --api URL --email EMAIL --sensor ID --inicio "…" --fim "…" dados/coleta_ap3
+python3 pipeline/limpar.py      dados/coleta_ap3 | tee dados/coleta_ap3/saida/limpeza.txt
+python3 pipeline/sincronizar.py dados/coleta_ap3 --periodo 600 | tee dados/coleta_ap3/saida/grade.txt
+python3 pipeline/stats_log.py   dados/coleta_ap3/logs/central_D1.txt --linha "[R]" --chave rssi --chave snr | tee dados/coleta_ap3/saida/radio.txt
+# [FALTA CÓDIGO] pares, separação temporal e baselines de previsão (seção 4.B/4.C):
+# python3 pipeline/pares.py dados/coleta_ap3 --periodo 600 --entrada 3600 --horizonte 1800
 ```
 
-(O `cut` evita a linha enorme de `status`.) Guardar os `.txt` em `saida/`: são a evidência dos CT-18 a CT-22 e CT-45.
+O `janelar.py`, o `vazamento.py`, o `baseline.py` e o `metricas.py` atuais são de **classificação** (rótulo de evento). Eles continuam valendo para os dados da AP2, mas a previsão precisa das versões da seção 4.B/4.C.
 
-**Cuidado com a completude do `qualidade.py`:** ela conta do primeiro ao último ponto do arquivo, **inclusive o tempo parado entre sessões**. Com várias sessões no mesmo CSV o número despenca e engana (numa simulação de 4 sessões deu 29 % para dados com 92 % de completude real). Para a completude **por sessão** use a tabela do `sincronizar.py`; use o `qualidade.py` só com `--de`/`--ate` (mesmo dia) apontando a uma sessão, como acima, ou para checar `faltam`, `repetidas`, `ts` nulo, reinícios e RSSI.
+**Cuidado com a completude do `qualidade.py`:** ela conta do primeiro ao último ponto do arquivo, inclusive paradas. Para a completude **por dia**, use o `sincronizar.py`.
 
 ### 2.5 O que olhar em cada saída
 
-| Saída | Métrica | Como ler | Alarme |
+| Saída | Métrica | Como ler | Sinal de problema |
 |---|---|---|---|
-| `limpar.py` | **payload ilegível** | tem que ser 0 | > 0: ver as 5 linhas impressas; o firmware mandou fora do contrato |
-| | descartes por motivo | cada motivo contado; `sem_grandezas` é falha do DHT22 | `ts_nulo` > 0: relógio do nó sem NTP |
-| | duplicadas | se há 2 gravadores, deve ser > 0 | 0 com 2 gravadores: um não gravou |
-| `sincronizar.py` | completude **útil**, **por sessão** | a que vale (só leituras com temp e umid); a tabela mostra uma linha por sessão | < 95 % (RNF-13) |
-| | maior lacuna e lacunas | uma lacuna grande derruba janelas inteiras | > 300 s dentro de sessão: investigar (CT-42) |
+| `limpar.py` | **payload ilegível** | tem que ser 0 | > 0: o `importar_api.py` ou a API mudaram de formato |
+| | descartes por motivo | cada motivo contado | `fora_da_faixa` > 0: leitura absurda chegou à API |
+| | duplicadas | com CSV diários sobrepostos, > 0 é normal | — |
+| `sincronizar.py` | completude **útil** por dia | a que vale | < 95 % (RNF-13) |
+| | maior lacuna | a 600 s, uma lacuna de 1 leitura já tira 10 min da série | > 1200 s: conferir `ack=0` no `[C]`, a fila e a energia do nó central |
 | | `interpolados 0` | prova de que nada foi inventado | qualquer outro valor é bug |
-| `janelar.py` | utilizáveis por rótulo | precisa de **ambas as classes** em treino e em teste | classe com < 10 janelas |
-| | `transicao`/`ambigua` | são descartadas por pureza | muitas = margem grande demais |
-| | sensibilidade | contagens por margem; se mudam muito, o rótulo é frágil (CT-21) | |
-| | sha256 | rodar duas vezes: iguais (RF-09) | |
-| `qualidade.py` | RSSI | mostra o n; se vier "AMOSTRA VIESADA", não concluir nada sobre o rádio | |
+| `stats_log.py` `[R]` | RSSI e SNR | contínuo, um por pacote; p10 e mediana entram no CT-47 | RSSI p10 perto da sensibilidade do SF7: risco de perda |
 
 ---
 
-## 3. Firmware unificado: plano e contrato de log
+## 3. Firmware do produto: adaptações e contrato de log
 
-### 3.1 Plano de construção do firmware unificado (para quem for testar com a ESP)
+### 3.1 Plano (substitui o "firmware unificado"; DP-13)
 
-**Situação:** o código **não existe** [FALTA CÓDIGO]. Hoje há dois firmwares que não se falam: o do produto (AP1: alarme, sem rede) e o da campanha (Lab 03: rede, sem alarme). A AP3 não pode medir custo, autonomia nem latência num firmware que não é o do produto (DP-13). Este plano é para quem vai escrever **e testar na placa**: cada etapa termina com um teste e um commit.
+**Situação:** o firmware do produto **existe**: `ES2-UFPI/TermoLOG`, `main` em `8b1ad35`, pasta `firmware/termolog/`, com dois sketches. A comparação completa com AP1 e Lab 03 está em `AP3-firmware-ES2-x-roteiro.md`.
 
-**Bancada:** ESP32 + DHT22 + buzzer (GPIO26) + LED de alarme (GPIO27) + LED de status (GPIO25); divisor de bateria no GPIO34 (opcional); medidor de corrente **na linha da bateria** para a etapa FW-7. Computador com o `gravador.py` e `pio` (ou Arduino IDE). `secrets.h` **fora do Git**.
+- **`no_borda`**: ESP32 + DHT22 (GPIO22) + LoRa SX1276 (NSS 5, RST 4, DIO0 2) + LED IR (GPIO17), em deep sleep.
+- **`no_central`**: ESP32 com LoRa + Wi-Fi, fila de lotes na flash, NTP, HTTPS para a API.
 
-#### O que vem de onde
+As adaptações da AP3 estão em **`firmware/termolog-adaptacoes/`**, como patches sobre esse commit. O `LEIAME.md` da pasta diz como aplicar e o que foi compilado.
 
-| Peça | Vem de | O que muda |
-|---|---|---|
-| Pinos, mediana de 5, EMA, alarme por limiar, NVS e comandos `SET`/`SHOW` | AP1 (`victor#sensores:esp32_dht22.ino`) | o `delay(3000)` do alarme não pode bloquear a rede (usar `millis()`); janela de comandos de 4 s só no boot por energização (decisão 9) |
-| WiFi, NTP, MQTT com TLS, testamento, tópicos, payload JSON | Lab 03 (`firmware/sketch/sketch.ino`) | `seq` não pode voltar a 1 sem `boot`; `rssi_dbm` em toda mensagem; `setTimeout` configurável |
-| Fila, `boot` em NVS, características, modelo, log `[C]`/`[M]`/`[E]` | **novo** | seção 3.2 |
-
-#### Decisões de projeto (propostas; a equipe ratifica antes da FW-1)
-
-1. **Dois modos no mesmo código** (`#define MODO_CAMPANHA` / `MODO_PRODUTO`).
-   CAMPANHA: período 5 s, leitura única, rede sempre ligada, sem deep sleep (campanha 2 e testes de rede).
-   PRODUTO: período 600 s, mediana de 5 + EMA, deep sleep, publica antes de dormir.
-   Por quê: a mediana de 5 amostras leva 8,4 s, mais que o período de 5 s (DP-11); um modo único não existe.
-2. **O alarme por limiar não depende de rede nem de modelo** (RF-13). Roda logo depois da leitura, antes de qualquer conexão; usa a mediana no PRODUTO e a leitura única na CAMPANHA.
-3. **`boot` em NVS**, incrementado quando o despertar **não** for do temporizador (`esp_sleep_get_wakeup_cause()`). O `seq` recomeça a cada `boot` e `(id, boot, seq)` identifica a leitura. O `bootCount` da AP1 fica na RTC e não serve (0.5).
-4. **Fila local sem desgaste de flash e sem silêncio:** buffer circular de leituras compactas (`ts`, temperatura, umidade; ~8 B cada). CAMPANHA: em RAM, com ≥ 10 min de folga (120 posições a 5 s). PRODUTO: em `RTC_DATA_ATTR` (sobrevive ao sono, **não** ao corte de energia: declarar). Fila cheia = descarta a mais antiga **e conta** (`descartes=` no log). Drena em ordem, com o `ts` original, QoS 1.
-5. **Timeout do MQTT em tempo de execução** (`SET MQTT_TIMEOUT_MS=`; padrão 1000, como no Lab 03, até o CT-42 decidir), para o A/B sem recompilar.
-6. **DHT sem laço de reboot:** leitura com tempo limitado e erro devolvido; contagem de falhas seguidas (`SET FALHAS_N=`, proposta: 3). Ao atingir N: `[E] evento=falha_dht` e mensagem em `…/alerta`. Biblioteca: começar pela `DHTesp` (a do Lab 03); se o CT-05R ainda travar, limitar o tempo por tarefa/watchdog.
-7. **Payload:** `id`, `boot`, `seq`, `ts`, `temp_c`, `umid_pct` e `rssi_dbm` (este em **toda** mensagem). Mensagem sem leitura válida mantém `rssi_dbm` e some `temp_c`/`umid_pct` (como hoje; o `qualidade.py` já separa). Tópico novo `…/alerta` para falha do sensor e, depois, para a classe do modelo.
-8. **Características no nó com acumuladores** (n, Σt, Σv, Σtv, Σt², Σv², mín, máx): média, inclinação, amplitude e desvio sem guardar a série. É a mesma conta do `lib.caracteristicas` e vale **antes** de existir modelo (CT-23).
-9. **Janela de comandos do PRODUTO só no boot por energização:** economiza 4 s por ciclo (cerca de um terço dos ≈ 12,4 s acordado). Contrapartida: trocar a faixa exige EN ou corte de energia. Ratificar, porque mexe no CT-02R e na autonomia.
-
-#### Etapas (não pular; um commit por etapa)
-
-| Etapa | O que construir | Teste que fecha | Já destrava |
+| Patch / etapa | O que faz | Teste que fecha | Pri. |
 |---|---|---|---|
-| **FW-0** | pasta `firmware/unificado/` (PlatformIO) com o Lab 03 compilando; AP1 trazida de `victor#sensores` | compila; liga e publica como no Lab 03 | — |
-| **FW-1** | AP1 portada para o modo CAMPANHA: leitura única, alarme por limiar, NVS, comandos; **sem rede** | **CT-02R, CT-03R, CT-04R** na bancada | grupo A |
-| **FW-2** | falha do DHT sem reboot + contador de falhas | **CT-05R** (DHT22 desconectado, 10 min) | H4, H9 |
-| **FW-3** | `boot` em NVS, `seq` por boot, log `[C]` | **CT-41** (EN e corte de energia); `stats_log.py --reinicios boot` | RF-12 |
-| **FW-4** | rede do Lab 03 integrada, `rssi_dbm` sempre, timeout configurável, log `[E]` | 1 h sem reboot espúrio (CT-39 parcial); **CT-42** (A/B 1 s × 5 s) | N1 |
-| **FW-5** | fila e drenagem | **CT-40** (WiFi caído 2 min: 0 perdas, contador local × CSV) | RF-12 |
-| **FW-6** | características no nó (+ `janela.h`) | **CT-23** (\|Δ\| ≤ 1e-3) | Cap. 5 |
-| **FW-7** | modo PRODUTO: mediana de 5, EMA, deep sleep, publicar antes de dormir, fila na RTC | **CT-01R** (≥ 25 ciclos a 600 s), **CT-07R**, CT-36 | RNF-01, RNF-12 |
-| **FW-8** | biblioteca do Edge Impulse: primeiro o `.zip` do Lab 04 (teste de fumaça: compila, cabe, roda), depois o modelo do TermoLOG; log `[M]` | **CT-32 a CT-35, CT-38** | Cap. 7 |
-| **FW-9** | tópico `…/alerta`, integração final | **CT-39** (1 h), **CT-43, CT-44**, `tag ap3-rc` | Cap. 9 |
+| **P1 — filtro (DP-15)** | um despertar por janela; rajada de 5 amostras a 2,1 s; ≥ 3 válidas; envia a **mediana**; sem EMA; janela mínima de 15 s | CT-RNF05, CT-01R, CT-07R | P0 |
+| **P2 — log estruturado** | nó de borda: `boot` na NVS, `[C]` por janela (com as 5 amostras brutas), `[E]` para boot, falha do DHT, ack perdido, rádio reiniciado e comando IR. Nó central: `[R]` por pacote (RSSI, SNR) | CT-05R, CT-40, CT-41, CT-47 | P0 |
+| **Exportação** | `integracao/importar_api.py` (no TermoStats): API → `mensagens_api.csv` no formato do gravador | CT-18…CT-21 | P0 |
+| **Issue: sensor mudo** | servidor avisa (Telegram/e-mail) quando um sensor ativo fica sem leitura por *k* janelas | CT-05R completo | P1 |
+| **Previsão no servidor** | serviço Python que lê a API, prevê e guarda; mostrar no painel é opcional (issue no TermoLOG, depois da DP-16) | CT-43, CT-48 | P0 |
 
-Os testes do grupo A (FW-1 e FW-2) e o CT-23 (FW-6) **não precisam de rede nem de modelo**: dá para fazê-los antes de o resto estar pronto.
+Não há modelo no ESP32 (DP-9): o log `[M]` da seção 3.2 não é mais necessário.
 
-#### Para quem testa com a ESP
+**Bancada:**
+- dois ESP32 com módulo LoRa e antena (**nunca transmitir sem antena**), DHT22 no nó de borda;
+- medidor de corrente **na linha da bateria** do nó de borda (CT-07R);
+- backend rodando (`docker compose up` no TermoLOG), com uma sala, um sensor e um gateway cadastrados (o `SENSOR_ID` e a chave vêm do painel);
+- `segredos.h` do nó central **fora do Git**.
 
-- Antes de cada teste, anotar o hash do commit gravado (`git rev-parse --short HEAD`) e a etapa. Imprimir o hash no boot (passando `-D COMMIT=\"abc123\"` no `platformio.ini`) é a forma de não errar.
-- Guardar o log serial **inteiro** de cada ensaio (`pio device monitor | tee log_CTxx.txt`); os números do relatório saem dele com `stats_log.py`.
-- Falha também é resultado: anotar causa provável e próximo passo; não repetir até dar certo e esconder o que falhou.
-- Não editar à mão faixa, período ou timeout no código: usar `SET`/`SHOW`, para o log provar a configuração do ensaio.
+**Para quem testa com a ESP:**
+- Anotar o hash gravado. O boot imprime `[E] evento=firmware commit=…` quando compilado com `-D COMMIT=\"$(git rev-parse --short HEAD)\"`.
+- Gravar o log serial **inteiro** de cada ensaio, com a hora do computador: `pio device monitor -f time | tee log_CTxx.txt`. O nó de borda não tem relógio de parede; a hora vem do PC.
+- Falha também é resultado: anotar causa provável e próximo passo.
+- Faixa da sala: **só pelo painel** (é o que o CT-02R testa). Período: pelo build (`-D JANELA_ENVIO_S=…`), registrado no log.
 
-#### Riscos e pontos em aberto
-
-- **Core do Arduino:** o `platformio.ini` fixa `espressif32@8.0.0`; a biblioteca do Edge Impulse pode exigir o core 2.0.x (Lab 04). Resolver antes da FW-8.
-- **RAM com TLS:** o TLS é o maior consumidor suspeito de heap. Medir `heap_min` na FW-4 para saber se sobram os ≥ 100 KB do RNF-10 antes de colocar o modelo.
-- **`setInsecure()`:** vale na campanha; o certificado entra no CT-46 (30/11).
-- **ACL do broker:** `…/alerta` e `…/eventos` precisam ser permitidos ao usuário da equipe; conferir no piloto.
-- **Relógio:** sem NTP o `ts` fica nulo. O firmware deve **segurar** a leitura até o relógio acertar (com limite de tentativas) e contar `ts_nulo`, em vez de publicar nulo em silêncio.
-- **Fila na RTC** não sobrevive a corte de energia; declarar no Cap. 10.
+**Riscos e pontos em aberto:**
+- **Energia da rajada:** ~9 s acordado por ciclo, ou 1,6 % do tempo a 600 s. O CT-07R confirma com corrente medida.
+- **Modo de teste a 20 s** gasta ~45 % do tempo acordado: usar fonte USB, não bateria.
+- **Sem fila no nó de borda:** depois de 3 tentativas sem ack, a leitura se perde. Isso é contado no `[C]` (`ack=0`) e entra no CT-47.
 
 ### 3.2 Contrato de log serial
 
-Para os testes de custo e integração produzirem números comparáveis, **toda medição sai por linhas `chave=valor`** que o `pipeline/stats_log.py` lê. Proposta (a equipe ratifica e o firmware implementa):
+Toda medição sai por linhas `[X] chave=valor`, lidas pelo `pipeline/stats_log.py`. O formato exato das linhas está no `LEIAME.md` dos patches. Em resumo:
 
 ```
-[M] t_ms=612345 boot=2 dsp_us=820 inf_us=3100 heap_free=187000 heap_min=171000 classe=1 score=0.93
-[C] ciclo=7 t_ms=4200000 boot=2 acordado_ms=12100 seq=1234
-[E] t_ms=612400 evento=falha_dht n=3
+[C] boot=2 ciclo=7 seq=1234 validas=5 t_c=24.1 u_pct=55.0 amostras_t=24.1;24.1;24.2;24.1;24.1 ... tentativas=1 ack=1 acordado_ms=9100
+[E] evento=falha_dht n=3
+[R] sensor=1 seq=1234 rssi=-71 snr=9.5 repetida=0 guardada=1
 ```
 
-- `[M]` uma linha por **janela inferida**; `[C]` uma por **ciclo de leitura**; `[E]` eventos do firmware.
-- `t_ms` = `millis()`; `boot` = contador em NVS incrementado a cada reinício; `heap_*` = `esp_get_free_heap_size()` e `esp_get_minimum_free_heap_size()`.
+- `[C]` uma por janela do nó de borda; `[E]` eventos do firmware; `[R]` uma por pacote recebido no nó central.
+- `boot` = contador na NVS, incrementado quando o despertar **não** é do temporizador.
 - Sem espaço em volta do `=` e sem vírgulas.
 
 ---
@@ -271,111 +246,126 @@ Limiares em *itálico* são propostas da varredura, não regras do curso.
 
 ### 4.A Regressão das pendências da AP1/AP2 — **todos [PLACA]**
 
-**CT-02R · RF-02 · P0 · trocar faixa sem recompilar**
-- Fazer: nos ~4 s depois do boot, `SET TEMP_MIN=…` / `SET TEMP_MAX=…` (ou `UMID_*`), conferir com `SHOW`, reiniciar pelo botão **EN** (**não** pelo comando `RESET`, que restaura os padrões de fábrica) e conferir com `SHOW` de novo. 10 trocas, com valores diferentes a cada uma.
-- Olhar: quantas das 10 persistiram após o reinício.
-- Passa se: 10/10. Se falhar, registrar **a causa** (a AP1 só disse "não atende").
-- Guardar: captura serial de cada tentativa.
+Com a DP-14 (sem alarme local), RF-03, RNF-02 e RF-04 foram revistos: o "alarme" virou **notificação do servidor** (Telegram e e-mail). A definição está na varredura, seção 6.3.
 
-**CT-03R · RF-03, RNF-02 · P0 · latência do alarme ≤ 2 s**
-- Fazer: aquecer o sensor com faixa estreita, 10 ensaios. Medir com cronômetro externo ou GPIO/osciloscópio, ou LED + vídeo a 60 fps. Medir do **fim da leitura que cruza o limite** até o **início** do buzzer — não até o fim do pulso (o `delay(3000)` em `avaliarAlarme()` deixa a medida ambígua, I4).
-- Olhar: planilha de 10 linhas; **mediana e máximo** em segundos.
-- Passa se: disparo 10/10 e máximo ≤ 2 s, ou meta revista **com justificativa**.
-- Guardar: planilha e vídeo.
+**CT-02R · RF-02 · P0 · trocar a faixa sem recompilar**
+- Fazer: 10 trocas da faixa da sala **pelo painel**, com valores diferentes a cada vez. Depois de cada uma, conferir em `GET /salas` e esperar a leitura seguinte. No fim, reiniciar o backend (`docker compose restart`) e conferir de novo.
+- Olhar: quantas das 10 persistiram e se a leitura seguinte foi classificada pela faixa nova (status da sala).
+- Passa se: 10/10. Se falhar, registrar **a causa**.
+- Guardar: capturas e respostas da API.
 
-**CT-04R · RF-04 · P1 · cessação do alarme**
-- Fazer: repetir o CT-03 e retirar a fonte de calor.
-- Olhar: ciclos até o alarme parar, no log serial com horas.
-- Passa se: para em ≤ 1 ciclo.
+**CT-03R · RF-03, RNF-02 · P0 · notificação de saída de faixa**
+- Fazer: 10 saídas de faixa, aquecendo o sensor ou baixando o máximo da faixa no painel abaixo da temperatura atual. Para cada uma, anotar:
+  - **t0**: o fim da rajada que saiu da faixa (`[C]` do nó de borda, hora do PC);
+  - **t1**: a `data_hora` do alerta na API;
+  - **t2**: a chegada da mensagem no Telegram;
+  - **t3**: a chegada no e-mail.
+- Olhar: planilha de 10 linhas; latência t2 − t0 e t3 − t0 (mediana e máximo), decomposta em rajada → nó central (≤ ciclo) → API → canal.
+- Passa se: 10/10 nos dois canais e máximo ≤ janela + ciclo + *60 s*.
+- Guardar: planilha, capturas do Telegram e do e-mail.
+
+**CT-04R · RF-04 · P1 · retorno à faixa**
+- Fazer: repetir o CT-03R e retirar a fonte de calor.
+- Olhar:
+  - o status da sala volta a "ok" na primeira leitura dentro da faixa;
+  - nenhuma notificação nova enquanto o alerta está pendente;
+  - encerrar o alerta com a ação corretiva registra quem e quando.
+- Passa se: os três itens.
 
 **CT-05R · CT-05 + H9/H10 · P0 · sensor desconectado**
-- Pré-requisito **[FALTA CÓDIGO]**: a causa do laço (AP1, `robustez.md`) é a leitura travar até o watchdog; testar uma biblioteca que devolva erro por timeout (a `DHTesp` do Lab 03) ou limitar o tempo de leitura, e agir quando `falhasConsecutivas` chegar a N (hoje só é contada).
 - Fazer: com **DHT22** (não DHT11), desconectar o dado e deixar 10 min.
-- Olhar: nº de reinícios no log (`boot` mudando, ou `rst:` no monitor); linha "falha de leitura"; após N falhas, alarme/aviso no tópico.
-- Passa se: 0 laços de reinício, falha impressa, aviso publicado após N falhas.
-- Guardar: log e hash do commit do timeout.
+- Olhar:
+  - nº de reinícios: `boot` igual no `[C]`/`[E]`, nenhum `rst:` no monitor;
+  - `[E] evento=falha_dht` a cada janela e `falha_dht_persistente` depois de N;
+  - no servidor, o sensor para de receber leitura.
+- Passa se: 0 laços de reinício e as falhas registradas. O **aviso ao usuário** depende da issue "sensor mudo" no TermoLOG; sem ela, o veredito é **atende em parte**, declarado.
+- Guardar: log e hash.
 
-**CT-01R · RF-01 · P1 · período real de 600 s**
-- Fazer: ≥ 25 ciclos a 600 s reais (deep sleep real, não o modo acelerado).
-- Olhar: `python3 pipeline/stats_log.py log.txt --linha "[C]" --intervalos t_ms --esperado 600000 --tolerancia 0.10` → **maior sequência consecutiva** dentro de 600 s ± 10 %. Atenção: N linhas dão N−1 intervalos (I5).
+**CT-01R · RF-01 · P1 · período real**
+- Fazer: ≥ 25 ciclos no período do produto (DP-11), com deep sleep real.
+- Olhar: `python3 pipeline/stats_log.py log.txt --linha "[C]" --intervalos <coluna de hora> --esperado <período em ms> --tolerancia 0.10` sobre a hora do PC, ou os intervalos entre as `data_hora` da API. **Maior sequência consecutiva** dentro de ± 10 %. N linhas dão N−1 intervalos (I5).
 - Passa se: ≥ 20 intervalos consecutivos dentro da faixa.
 
-**CT-07R · RNF-01 · P0 · autonomia com corrente de bateria**
-- Fazer: medidor **na linha da bateria**, ≥ 3 ciclos completos, anotando corrente e duração de cada fase (sono, leitura, rádio, alarme). **Não** usar o medidor USB em 5 V (E3: misturou 5 V com 3,7 V).
-- Olhar: `I_média = Σ(I_i · Δt_i) / Σ Δt_i`; `mAh/dia = I_média[mA] · 24`; `autonomia[dias] = C_nominal[mAh] · 0,8 / mAh_dia` (o 0,8 é o derating declarado no Apêndice B). Uma linha por fase, cada uma com procedência (medido / folha de dados / estimado).
-- Passa se: ≥ *30 d*, ou declarar o déficit com a conta.
+**CT-07R · RNF-01, RNF-12 · P0 · autonomia do nó de borda**
+- Fazer: medidor **na linha da bateria** do nó de borda, ≥ 3 ciclos completos, anotando corrente e duração de cada fase:
+  - sono;
+  - rajada (5 amostras, ~8,4 s);
+  - rádio (TX + espera do ack + comandos).
+  **Não** usar o medidor USB em 5 V (E3). O nó central fica na tomada e não entra.
+- Olhar: `I_média = Σ(I_i · Δt_i) / Σ Δt_i`; `mAh/dia = I_média[mA] · 24`; `autonomia[dias] = C_nominal[mAh] · 0,8 / mAh_dia`, no período do produto. Uma linha por fase, cada uma com procedência. Repetir a conta para 60 s e 600 s: é o número que decide a DP-11.
+- Passa se: ≥ *30 d* no período escolhido, ou declarar o déficit com a conta.
 - Guardar: planilha e foto do arranjo.
-- Junto, medir a corrente do alarme (buzzer + LED, hoje 35 mA estimados, H11).
 
 **CT-RNF04 · P2 · extremos do DHT22**
 - Fazer: ≥ 2 pontos fora do típico (ambiente frio/quente) com termômetro de referência ao lado.
 - Olhar: `erro = leitura DHT22 − referência`; **erro médio e máximo em módulo**, por ponto.
 - Passa se: |erro| ≤ ±0,5 °C (incerteza declarada).
 
-**CT-RNF05 · P1 · interferência do compressor/AC**
-- Fazer: nó junto ao compressor/AC, ligado × desligado, **DHT22**. Gravar série bruta e filtrada (mediana de 5).
-- Olhar: gráfico "antes e depois" prometido na AP1; nº de outliers na série bruta × filtrada. Declarar o limiar de outlier **antes** (ex.: |x − mediana móvel| > 1 °C).
-- Passa se: nenhum outlier na série filtrada.
+**CT-RNF05 · RNF-05 · P1 · interferência do compressor/AC**
+- Fazer: nó de borda junto ao compressor/AC, ligado × desligado, **DHT22**. A série bruta são as 5 amostras de cada rajada (`amostras_t`/`amostras_u` no `[C]`); a filtrada, a mediana enviada.
+- Olhar: nº de picos isolados na série bruta × na mediana, com o limiar declarado **antes** (ex.: amostra a mais de 0,5 °C da mediana da própria rajada). Comparar com a AP2, onde não houve nenhum pico > 0,3 °C em 1213 leituras.
+- Passa se: nenhum pico na série da mediana.
+- **[FALTA CÓDIGO]** o `stats_log.py` lê só a primeira amostra de `amostras_t` (e descarta a linha se ela for `nan`). Para contar os picos, é preciso um leitor que separe a lista por `;`.
 
-### 4.B Dados e pipeline — **[SCRIPT]**, já funcionam
+### 4.B Dados e pipeline
 
 | ID | Comando | Critério | Pri. |
 |---|---|---|---|
 | **CT-18** | `limpar.py PASTA` (bloco CT-18) | contagens iguais às do `qualidade.py`; 0 ilegíveis | P0 |
 | **CT-19** | `limpar.py PASTA` (bloco CT-19) | cada descarte contado e com motivo; saída em `saida/descartes.csv`. Na AP2: 1213 | P0 |
-| **CT-20** | `sincronizar.py PASTA` | 138 lacunas / 4387 s / 63,1 % na AP2; **0 interpolados** | P0 |
-| **CT-21** | `janelar.py PASTA --sensibilidade 5,10,30` | tabela de janelas por margem; janela mista descartada. O erro de cada evento (`erro_s`) vale se for maior que a margem | P0 |
-| **CT-22** | `janelar.py PASTA` com (W, S) variados | tabela de janelas por (W, S, rótulo). **Controle**: rodar nos dados de demonstração do notebook da aula (4094 → 4075 leituras e 142 → 127 janelas); sem o notebook, marcar *não executado* | P1 |
-| **CT-23** | `janela_h.py PASTA/saida --listar` e `--indice N --destino firmware/sketch/janela.h` | **[FALTA CÓDIGO]** no ESP32: calcular média, inclinação, amplitude e desvio e imprimir com `%.6f`; \|Δ\| ≤ *1e-3* contra os `ESPERADO_*` | P0 |
-| **CT-24** | `vazamento.py PASTA/saida/janelas.csv --treino S1,S2 --validacao S3 --teste S4` | nenhum par sobreposto, folga ≥ 1 janela, classes nas duas pontas. Sai com código 1 se reprovar | P0 |
+| **CT-20** | `sincronizar.py PASTA --periodo 600` | completude por dia; **0 interpolados**. Na AP2 (5 s): 138 lacunas / 4387 s / 63,1 % | P0 |
+| **CT-21** | **[FALTA CÓDIGO]** `pares.py PASTA --periodo 600 --entrada S --horizonte S` | um par por leitura: entradas (última leitura, média e inclinação em tempo físico, umidade) → temperatura em *t* + *h*; par só com alvo medido e entrada ≥ 80 % completa; contagem de pares por dia; sha256 reprodutível | P0 |
+| **CT-22** | `pares.py` com entrada 30/60/120 min × *h* 10/30/60 min | tabela de pares por combinação | P1 |
+| **CT-23** | **cancelado** (DP-9): a paridade nó × Python era para a inferência no ESP32 | — | — |
+| **CT-24** | **[FALTA CÓDIGO]** separação temporal (`vazamento.py --temporal` ou script novo): treino até o dia *a*, validação *b*, teste *c* | nenhum alvo de treino dentro da validação/teste; folga ≥ entrada + *h* entre as partes. Sai com código 1 se reprovar | P0 |
 
 Notas:
-- **N6 (AP2)**: a conferência de contagens foi feita "por contagem independente no mesmo CSV". Para CT-18/20, o segundo caminho independente é o contador local do nó (`seq`, `[C] ciclo=`) × o CSV. Registrar as duas colunas.
-- Duplicata se remove por `(id, ts)`, **nunca por `seq`** (o `seq` recomeça em 1 a cada reinício).
-- Lacuna nunca é interpolada; fases "degradada/estável" definidas depois no CSV **não podem virar rótulo** (D12, vazamento).
+- **N6 (AP2)**: o segundo caminho independente de contagem é o log do nó de borda (`[C]` com `ack=1`) × as leituras da API.
+- Duplicata se remove por `(id, ts)`, **nunca por `seq`**. No `mensagens_api.csv` o `seq` é sintético (a API não guarda o do LoRa).
+- Lacuna nunca é interpolada: um par cuja entrada ou alvo cai numa lacuna é descartado e contado.
+- **Nada de embaralhar.** Em série temporal, um sorteio põe o minuto seguinte no treino e o anterior no teste, o mesmo vazamento das janelas sobrepostas da Aula 16.
 
-### 4.C Modelo
-
-| ID | Como fazer | Como olhar | Critério | Pri. |
-|---|---|---|---|---|
-| **CT-25** | `baseline.py JANELAS --treino S1,S2 --teste S4` → `maioria` e `limiar`; ver também `saida/predicoes_baseline.csv` | acerto **e MCC** do baseline **ao lado** do modelo, mesma partição de teste | publicados juntos. Sem partição o script avisa "RESUBSTITUIÇÃO": não usar como resultado | P0 |
-| **CT-26** | treino / validação / teste **por sessão**; hiperparâmetros escolhidos só na validação; teste aberto **uma vez** | tabela do protocolo: sessões de cada parte, data, hash do commit, o que foi decidido na validação | sem retreino depois de ver o teste | P0 |
-| **CT-27** | salvar as predições do modelo em CSV (`real,predito`) e rodar `python3 pipeline/metricas.py predicoes.csv` | matriz de confusão; **revocação da classe de falha** (a que manda), precisão, MCC, acerto balanceado | revocação da falha ≥ *0,90*; MCC acima do baseline por margem ≥ *0,2*; erros comentados | P0 |
-| **CT-28** | `metricas.py predicoes.csv --alvo antes_do_evento --prevalencia P --janelas-por-dia 144` | precisão projetada e **alarmes falsos por dia** com a prevalência real assumida (declarar de onde veio P) | número reportado com P declarada | P1 |
-| **CT-29** | uma mudança por vez (como o Lab 04): janela (V1), passo (V2), características × *raw* (V3), rede mínima/grande (V4/V5), taxa (V6) | tabela acerto × custo (flash, RAM, tempo); dizer se a mudança mexeu mais no acerto ou no custo | tabela completa | P1 |
-| **CT-30** | leave-one-session-out: para cada sessão `Sk`, `vazamento.py` e `baseline.py --treino <as outras> --teste Sk` | MCC **por sessão** e a dispersão entre elas (média ± desvio) | dispersão relatada; se uma sessão destoa, dizer por quê | P1 |
-| **CT-31** | apagar 20 % e 40 % dos pontos das janelas de teste e reavaliar | queda de acerto/MCC (liga com a fase degradada da AP2) | **[FALTA CÓDIGO]** (P2) | P2 |
-
-Observação sobre o Edge Impulse: se a `janelas.csv` for usada como entrada, lembrar que as características dela são as quatro do `lib.caracteristicas`; se vocês usarem *raw* ou *spectral*, justificar (numa série quase DC, características espectrais tendem a ser pouco úteis — ressalva de Arablouei).
-
-### 4.D Custo no ESP32 (a "Tabela 8" de vocês) — **[PLACA]** e firmware com o contrato da seção 3
-
-Medido × estimado × afirmado: cada célula diz de qual dos três vem.
+### 4.C Modelo (previsão no servidor)
 
 | ID | Como fazer | Como olhar | Critério | Pri. |
 |---|---|---|---|---|
-| **CT-32** | `pio run` e `pio run -t size` com e sem a biblioteca do modelo | bytes de **código** e de **parâmetros** separados (saída do build) | números dos dois binários | P0 |
-| **CT-33** | log `[M]` com WiFi + MQTT + fila + modelo ligados | **RAM de pico** = `heap_total − heap_min`, **com o resto ligado** (não só a do modelo). `stats_log.py … --chave heap_min` | RAM livre ≥ *100 KB* | P0 |
-| **CT-34** | `micros()` em volta do DSP e da inferência, ≥ 100 janelas | `python3 pipeline/stats_log.py log.txt --linha "[M]" --chave dsp_us --chave inf_us --limite-p95 inf_us=<10% do passo, em µs>` | p95 ≤ *10 %* do passo da janela | P0 |
-| **CT-35** | int8 × float32; EON × TFLite | tabela com as duas colunas (Studio estima, vocês medem) e o **erro da estimativa** `(medido − estimado)/estimado` | Lab 04, E7 e Opcional A | P1 |
-| **CT-36** | corrente durante a inferência e em repouso, ≥ 3 repetições | **energia por inferência** = `I[mA] · V[V] · t[s]` (mJ). Recalcular autonomia (como no CT-07R, mesma disciplina de 5 V × 3,7 V) | procedência por linha | P1 |
-| **CT-37** | contar bytes por mensagem × mensagens por dia: bruto × características × só classe | tabela; comparar com o limite do canal (Aula 14/15). Conferir que o JSON de "73 bytes" tem 74–75 (F5) | tabela | P1 |
-| **CT-38** | ≥ 3 h de inferência contínua, `heap_min` a cada janela | `stats_log.py log.txt --linha "[M]" --tendencia heap_min` → inclinação em bytes/h e queda total | sem tendência de queda (fecha N7) | P1 |
+| **CT-25** | **[FALTA CÓDIGO]** baselines de previsão no mesmo teste: persistência, média dos últimos 30 min, tendência linear | MAE, RMSE e erro máximo **ao lado** do modelo | publicados juntos | P0 |
+| **CT-26** | treino / validação / teste **por tempo**; hiperparâmetros só na validação; teste aberto **uma vez** | tabela do protocolo: dias de cada parte, data, hash do commit, o que foi decidido na validação | sem retreino depois de ver o teste | P0 |
+| **CT-27** | **[FALTA CÓDIGO]** métricas de regressão (`metricas.py --regressao` ou script novo) sobre `real,previsto` | MAE, RMSE, erro máximo; gráfico previsto × real; erro nas 1–2 h depois de cada troca do AC × no resto | MAE ≤ *0,8* × persistência; dizer onde o modelo erra | P0 |
+| **CT-28** | com a faixa da sala, contar as saídas de faixa do teste que a previsão anunciou com antecedência ≥ *h*/2, e os avisos falsos por dia | tabela | números reportados; a regra de faixa continua decidindo a notificação (RF-13) | P1 |
+| **CT-29** | uma mudança por vez (como o Lab 04): entrada (30/60/120 min), *h*, conjunto de entradas, modelo | tabela erro × complexidade; dizer se a mudança valeu | tabela completa | P1 |
+| **CT-30** | *walk-forward*: treinar até o dia *d*, testar no dia *d*+1 | MAE por dia (média ± desvio) | dispersão relatada | P1 |
+| **CT-31** | apagar 1, 2 e 3 leituras seguidas na entrada | quanto o MAE piora; o que o serviço faz quando falta leitura | **[FALTA CÓDIGO]** | P2 |
+
+### 4.D Custo — justificativa da DP-9
+
+A previsão roda no servidor. A "Tabela 8" da AP3 mostra **por que** não roda no ESP32: o custo medido no servidor, o custo **estimado** no ESP32 e o rádio.
+
+| ID | Como fazer | Como olhar | Critério | Pri. |
+|---|---|---|---|---|
+| **CT-32** | medir o serviço de previsão: `time.perf_counter()` em ≥ 100 previsões e memória do processo | mediana, p95, máx.; MB | tempo ≪ 600 s | P1 |
+| **CT-33, CT-34, CT-36, CT-38** | **cancelados** (DP-9): RAM, tempo, energia e heap da inferência **no ESP32** | — | — | — |
+| **CT-35** | opcional: subir o mesmo conjunto de pares no Edge Impulse (bloco de regressão), placa-alvo ESP32, e anotar tempo, RAM e flash **estimados** | tabela "caberia? quanto custaria?" | número que sustenta a DP-9 | P2 |
+| **CT-37** | rádio: 12 B por leitura × 144 leituras/dia no LoRa; comparar com mandar só a previsão | tabela | mostra que inferir na borda não economizaria rádio | P1 |
 
 ### 4.E Integração e campo
 
 | ID | Como fazer | Como olhar | Critério | Pri. |
 |---|---|---|---|---|
-| **CT-39** | **[FALTA CÓDIGO]** firmware unificado (mediana+EMA+alarme+NVS+MQTT+fila+boot+modelo) num **único** commit; rodar 1 h | `stats_log.py log.txt --reinicios boot` | compila e roda 1 h sem reinício espúrio | P0 |
-| **CT-40** | **[PLACA]** derrubar o WiFi por 2 min; comparar o contador local (`seq` no log) com o CSV | `qualidade.py … --de HH:MM --ate HH:MM` na janela do teste: `faltam` = 0, completude útil = 100 % | 0 leituras perdidas | P0 |
-| **CT-41** | **[PLACA]** EN pelo botão e corte de energia | `boot` muda; 0 duplicata e 0 perda falsa no `qualidade.py`; reinício detectado **sem** depender do `seq` voltar a 1. Atenção: o `bootCount` da AP1 fica na RTC e zera em EN/corte, então o `boot` precisa de contador na NVS (seção 0.5) | `boot` distinto por reinício | P1 |
-| **CT-42** | **[PLACA]** A/B do timeout MQTT: 1 s × 5 s, mesma carga, ≥ 1 h cada. Em `256dpi/MQTT`, `mqtt.setTimeout(ms)` (padrão 1000; conferir na biblioteca) | `python3 integracao/conta_reconexoes.py CSV` → **quedas por hora** antes e depois; latência ao broker | causa confirmada **ou refutada** (hoje é hipótese, N1) | P0 |
-| **CT-43** | **[PLACA]** evento real (AC desligado) → inferência no nó → publicação → painel | `latência = t_chegada(alerta no CSV) − ts(evento anotado com evento.py)`, ambos no relógio do computador; o erro é o tempo de reação de quem anotou (± 1–2 s) | classe correta e latência cronometrada | P0 |
-| **CT-44** | **[PLACA]** com o modelo ativo, forçar leitura fora da faixa | alarme local em 10/10; **nenhum falso alarme em 1 h estável** | 10/10 e 0 falsos | P1 |
-| **CT-45** | **[PLACA]** campanha 2 (seção 2) | `sincronizar.py`: completude **útil** por sessão; `qualidade.py` com ts nulo, boot, sem-grandezas e RSSI separados | ≥ 95 %; eventos via canal de eventos; ≥ 10 eventos | P0 |
-| **CT-46** | opcional (30/11): broker próprio com autenticação; certificado verificado em vez de `setInsecure()` | conexão rejeitada sem credencial | P2 | P2 |
+| **CT-39** | **[PLACA]** os dois nós com o commit da entrega, ≥ 24 h a 600 s (parte da coleta) | `stats_log.py borda.txt --reinicios boot`; leituras chegando à API | 0 reinícios espúrios | P0 |
+| **CT-40** | **[PLACA]** modo de teste: desligar o Wi-Fi do nó central por 2 min | `[C]` com `ack=1` no intervalo × leituras na API (`importar_api.py --inicio --fim`); lotes reenviados com o mesmo `lote_id` | 0 leituras perdidas | P0 |
+| **CT-41** | **[PLACA]** EN e corte de energia, primeiro no nó de borda e depois no nó central | borda: `boot` muda e `[E] evento=boot` traz o motivo. Central: os lotes pendentes sobrevivem e chegam sem duplicar | os dois | P1 |
+| **CT-42** | **cancelado** (DP-8): o produto não usa MQTT; o N1 fica como hipótese não testada da AP2 | — | — | — |
+| **CT-43** | **[FALTA CÓDIGO]** serviço de previsão em operação: a cada leitura nova na API, prevê e guarda (`previsoes.csv` ou tabela) por ≥ 24 h | previsões por leitura; MAE em operação × MAE do CT-27 | ≥ 95 % das leituras com previsão; erro comparável | P0 |
+| **CT-44** | **[PLACA]** com a previsão ativa, 10 saídas de faixa e depois 1 h estável | notificações recebidas × saídas | 10/10 e 0 falsas; a previsão não muda a notificação | P1 |
+| **CT-45** | **[PLACA]** coleta contínua (seção 2) | `sincronizar.py --periodo 600`: completude por dia | ≥ 95 %; dias suficientes para o protocolo | P0 |
+| **CT-46** | opcional (30/11): API em `https://` com `API_CA_CERT`; trocar por um certificado errado | o nó central recusa a conexão e mantém a fila | recusa + fila intacta | P2 |
+| **CT-47** | **[PLACA]** enlace LoRa no local (pode ser a própria coleta) | perda = janelas com `ack=0` ÷ janelas; `stats_log.py central.txt --linha "[R]" --chave rssi --chave snr` | perda ≤ *1 %*; RSSI/SNR declarados | P1 |
+| **CT-48** | **[PLACA]** ensaio da apresentação no modo de teste (20 s ou 60 s): leitura → API → painel → previsão → notificação de faixa | roteiro cronometrado; erro da previsão na taxa de teste × a 600 s | sem falha; erro comparável (ou declarar o plano B da DP-11) | P1 |
 
-Fecham-se junto: **N8** (o servidor derruba o lote com vários desvios — HTTP 500; corrigir ou declarar) e **N3** (CT-15 "atende" sem medir a farmácia: medir no local ou rebaixar para "atende em parte").
+Fecham-se junto:
+- **N8**: o servidor derrubava o lote com vários desvios (HTTP 500). Repetir o CT-16 com a `ponte_api.py` contra o `main` do TermoLOG.
+- **N3**: o CT-15 dizia "atende" sem medir a farmácia. O CT-47 mede o enlace que o produto usa de fato.
 
 ### 4.F Lab 04 (Edge Impulse) — **ainda não feito**, só computador
 
@@ -404,13 +394,11 @@ O projeto do PlatformIO fixa `espressif32@8.0.0`: **conferir qual core do Arduin
 | "Para os mestrandos" 2 (MCC) | CT-27 | digitar a matriz do E5 **em contagens** (porcentagem × nº de janelas de cada classe de teste) num CSV e rodar `python3 pipeline/metricas.py --matriz matriz.csv`, uma para a referência e outra para a variação; a diferença de MCC é maior que a de acurácia? |
 | "Para os mestrandos" 3 (sobreposição) | CT-24 | janela de 2000 ms com passo de 80 ms se sobrepõe em **96 %**: por isso a divisão tem que ser por gravação/sessão, e é o que o `vazamento.py` confere |
 
+Essas ligações são de **método**: o Lab 04 é classificação, e a AP3 do TermoLOG é previsão (DP-10). O que se transfere é a disciplina de baseline, separação sem vazamento e uma mudança por vez. MCC e matriz de confusão ficam no Lab 04; no TermoLOG, MAE contra a persistência.
+
 **Aviso de escopo:** os números do Lab 04 são de **outro problema** (acelerômetro). Citar como referência de método e de ordem de grandeza do custo, nunca como desempenho do TermoLOG.
 
-**Projeto próprio do TermoLOG no Edge Impulse** (depois do Lab 04):
-
-| ID | O que fazer | Pendência | Pri. |
-|---|---|---|---|
-| **EI-TERMOLOG** | criar o projeto e subir os trechos rotulados da campanha 2; repetir a receita do Lab 04 (janela → características → rede → teste) | **[FALTA CÓDIGO]** exportar do `pipeline/` um CSV por trecho rotulado (tempo em ms, `temp_c`, `umid_pct`); **conferir o formato do *uploader* na documentação do Edge Impulse**. O Studio faz o próprio janelamento, então janela e passo dele têm que bater com os do `janelar.py` (DP-11) para as contagens e o `vazamento.py` valerem. Fazer **cada amostra = um trecho de uma sessão**, para o Train/Test do Studio separar por sessão. Definir depois da DP-10 e da DP-12 | P0 |
+**TermoLOG no Edge Impulse** (opcional, depois do Lab 04): só para o CT-35. Subir os pares do `pares.py` num projeto com bloco de **regressão**, escolher o ESP32 como placa-alvo e anotar tempo, RAM e flash estimados. O modelo do produto roda no servidor (DP-9).
 
 ---
 
@@ -420,8 +408,9 @@ Não bloqueiam a coleta, mas entram no relatório da AP3:
 
 | Pendência | O que fazer |
 |---|---|
-| **I3 / DP-9** | criar a DP da inferência e reescrever a DP-5 (trata do dado agregado, não do alarme) |
-| **F1 / F2** | separar sempre L1 (AP1: alarme) e L2 (campanha: comunicação); todo número de comunicação é do L2, todo de alarme é do L1 |
+| **I3 / DP-9** | redigir a DP-9 (previsão no servidor, pelos cinco critérios) e reescrever a DP-5 (trata do dado agregado, não do alarme) |
+| **DP-8 revista, DP-10…DP-15** | redigir no formato do Cap. 3: rádio LoRa, previsão de série temporal, taxas 600 s / teste, base do firmware, sem alarme local, filtro sem EMA (varredura, seção 5.1). DP-16 (repositórios) fica em aberto |
+| **F1 / F2** | separar L1 (AP1), L2 (campanha da AP2: Wi-Fi/MQTT) e o produto da AP3 (LoRa); todo número de comunicação da AP2 é do L2. O relatório diz o que mudou e por quê (alarme e EMA saíram, rádio virou LoRa) |
 | **D1, D2** | já tratados pelo `qualidade.py`; usar **1213** leituras e 60,6 % como baseline; não citar o RSSI "−15 a −29 dBm" como contínuo |
 | **D4, D5** | reconciliar 553 × 570 × 764 quedas e as fases que somam 2019 em vez de 2003 antes de citar |
 | **E1…E4** | autonomia com procedência por linha e uma só base (com derating, 2080 mAh) |
@@ -435,39 +424,40 @@ Não bloqueiam a coleta, mas entram no relatório da AP3:
 
 ## 6. Cronograma e quem precisa do quê
 
-AP3 em **07/12**. Hoje, 20/11, a campanha 2 já está três dias atrasada em relação ao plano.
+AP3 em **07/12**. Hoje é **25/11**. A **coleta contínua a 600 s** é o caminho crítico: cada dia que ela atrasa é um dia a menos de série.
 
 | Quando | O que | Precisa de |
 |---|---|---|
-| 20–21/11 | ratificar DP-10 e DP-11 (seção 1); trazer o firmware da AP1 de `victor#sensores` para a base do unificado (0.5) | reunião da equipe |
-| 20–22/11 | **fazer o Lab 04** (4.F): ficha, `.zip` e a V1; é pré-requisito do Lab 05 | notebook, conta no Edge Impulse; sem placa |
-| 21–22/11 | **sessão piloto** (2.2): valida `evento.py`, gravador e pipeline com dados reais | placa + broker + 2 pessoas |
-| 22/11 | etapas FW-0 a FW-5 do firmware unificado (3.1): timeout, `boot` e fila, para a campanha 2 não repetir a AP2 | firmware e placa |
-| 23/11 (Lab 05) | medir latência, RAM e consumo no ESP32 com a biblioteca do Lab 04 (`L04-ESP32`, CT-32…CT-36, CT-38) | placa, medidor, o `.zip` do Lab 04 |
-| 23–29/11 | **campanha 2** (≥ 3 sessões, ≥ 2 dias, ≥ 10 eventos) + CT-42 (A/B do timeout) | placa, ar-condicionado, termômetro |
-| 24/11–03/12 | pipeline + modelo (CT-18…CT-31) e regressões do grupo A | só computador (exceto grupo A) |
-| 25/11, 30/11 | aulas de operação e de segurança → discussão de CT-31 e CT-46 | — |
-| 04–06/12 | congelar (`tag ap3-rc`), compilar o PDF, checklist de envio | — |
+| 25–26/11 | aplicar os patches, gravar os dois nós a 600 s, subir o backend e **iniciar a coleta** (2.2) | placas, backend |
+| 26–28/11 | bancada em **outro sensor**, no modo de teste: CT-02R…CT-05R, CT-40, CT-41 | placa extra, fonte USB |
+| 26–29/11 | código da previsão: `pares.py`, separação temporal, baselines e métricas de regressão, serviço de previsão | só computador |
+| até 29/11 | **Lab 04** (4.F), se ainda não feito | notebook, conta no Edge Impulse |
+| 30/11 | aula de segurança → CT-46 | — |
+| 01/12 | corrente do nó de borda (CT-07R) e enlace LoRa no local (CT-47) | medidor |
+| 01–04/12 | treinar e avaliar com os dias coletados (CT-25…CT-32); previsão em operação (CT-43, CT-44) | computador + backend |
+| 04–05/12 | ensaio da apresentação no modo de teste (CT-48) | placas |
+| 05–06/12 | congelar (`tag ap3-rc`), compilar o PDF, checklist de envio | — |
 
 **Por tipo de tarefa** (distribuir como a equipe preferir):
 
 | Tipo | Itens |
 |---|---|
-| Só computador | **Lab 04** (4.F), pipeline (seção 2.4), CT-24 a CT-30, redação (seção 5), Edge Impulse |
-| Placa / firmware | firmware unificado (plano em 3.1), CT-05R, CT-23 (lado ESP32), CT-39…CT-44 |
-| Bancada e medição | CT-02R, CT-03R, CT-04R, CT-01R, CT-07R, CT-RNF04/05, CT-32…CT-38 |
-| Campo / campanha | sessões da campanha 2 (CT-45), diário, termômetro de referência, eventos |
+| Só computador | código da previsão (4.B/4.C), CT-24 a CT-32, Lab 04, redação (seção 5) |
+| Placa / firmware | patches da seção 3.1, issue "sensor mudo", CT-05R, CT-39…CT-41, CT-48 |
+| Bancada e medição | CT-02R, CT-03R, CT-04R, CT-07R, CT-RNF04/05, CT-47 |
+| Coleta | manter os nós e o backend ligados, `importar_api.py` diário, diário de bordo, trocas do AC |
 
 ---
 
 ## 7. Checklist de fechamento (antes de enviar)
 
-- [ ] `tag ap3-rc` no firmware, `gravador/` e `pipeline/`; hash do commit citado no Cap. 4
-- [ ] `python3 -m unittest discover -s pipeline -p "test_*.py"` passando
+- [ ] `tag ap3-rc` no TermoStats, com o commit do firmware do TermoLOG fixado (submódulo ou hash citado no Cap. 4)
+- [ ] `python3 -m unittest discover -s pipeline -p "test_*.py"` e `python3 -m unittest discover -s integracao -p "test_*.py"` passando
 - [ ] Cada CT: requisito, commit, evidência, veredito (*atende* / *em parte* / *não atende com causa* / *não executado*)
 - [ ] Lab 04: ficha preenchida (foto), `.zip` guardado, V1 e a frase "acerto ou custo" no Cap. 6
-- [ ] Baseline publicado ao lado do modelo; teste aberto uma vez; `vazamento.py` aprovado
-- [ ] Tabela de custo com *medido × estimado × afirmado* e energia por inferência
+- [ ] Persistência e outros baselines publicados ao lado do modelo; separação temporal; teste aberto uma vez
+- [ ] Justificativa da DP-9 com números: custo no servidor, custo estimado no ESP32 (se feito) e rádio
 - [ ] Todo número com procedência e unidade; nenhuma lacuna interpolada
 - [ ] Declaração de IA atualizada; referências do módulo; "Engenharia de Software II" removido
-- [ ] `dados/campanha2/` com `mensagens*.csv`, `sessoes.csv`, `eventos_manual.csv` (se houver), `diario.md` e `saida/`
+- [ ] `dados/coleta_ap3/` com os `mensagens_api*.csv`, `eventos_manual.csv` (se houver), `logs/`, `diario.md` e `saida/`
+- [ ] CTs cancelados (CT-23, CT-33, CT-34, CT-36, CT-38, CT-42) e requisitos revistos (RF-03, RNF-02, RF-04) explicados no texto, com a DP que os mudou

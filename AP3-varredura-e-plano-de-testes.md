@@ -4,6 +4,15 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 
 **Como ler os selos.** `[V]` = conferi eu mesmo nos arquivos/CSV. `[A]` = vem da leitura de um agente auxiliar sobre o PDF; conferir a página antes de corrigir o texto. Seções e tabelas citadas são as do PDF da AP2.
 
+**Decisões da equipe em 25/11 (já incorporadas neste documento).**
+1. **Sem alarme local.** O produto avisa por **notificação do servidor** (Telegram e e-mail) quando uma sala sai da faixa. Buzzer e LED de alarme saem do projeto.
+2. **DP-8 revista: o rádio é LoRa** (nó de borda → nó central → API por HTTPS). O módulo chegou, e o firmware do produto já usa LoRa.
+3. **Filtro: a mediana de 5 da AP1, sem a EMA.** O nó de borda lê 5 amostras em rajada (2,1 s entre elas), exige ≥ 3 válidas e envia a mediana. A EMA (α = 0,30) saiu: o alerta agora é decidido no servidor com o valor enviado, e ela o atrasaria 2 a 3 ciclos (20–30 min a 600 s). Nos dados da AP2 ela também não tinha o que filtrar: 0 picos isolados > 0,3 °C em 1213 leituras, ruído entre leituras σ ≈ 0,03 °C `[V]`.
+4. **Base do firmware:** o firmware do produto TermoLOG (`ES2-UFPI/TermoLOG`, `main` em `8b1ad35`), com as adaptações da AP3. O "firmware unificado" AP1 + Lab 03 foi abandonado. Detalhes em `AP3-firmware-ES2-x-roteiro.md`.
+5. **Tarefa (DP-10): previsão de série temporal** da temperatura da sala a partir das leituras anteriores, **no servidor** (DP-9).
+6. **Taxas (DP-11): produção a 600 s**; modo de teste a 60 s ou 20 s, só para a apresentação.
+7. **Unificação dos repositórios (DP-16): adiada.**
+
 **Ressalva de escopo.** Não há, nos arquivos, o documento de instruções da AP3 (só o da AP2). A estrutura abaixo supõe o mesmo modelo LaTeX com `\CICLO{3}` e as pistas das aulas: a Ficha do Pipeline "vira rascunho do Capítulo 5 da AP3" e o checklist de 11/11 "é o esqueleto do capítulo de implantação". Quando houver instruções, os limiares e a rubrica devem ser reconferidos.
 
 ---
@@ -11,11 +20,11 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 ## 1. Resumo executivo
 
 1. **O conjunto de dados da AP2 não serve para treinar nem validar.** Um único evento (ar-condicionado desligado às 16:35), uma tarde, um cômodo, um observador. O próprio relatório admite isso (Seção 7.3, item 5; Seção 8.2).
-2. **O nó que coletou não é o nó do produto.** Campanha: firmware do Lab 03, 5 s, leitura única, sem alarme, sem fila, sem boot, sem deep sleep. Produto/AP1: 600 s, mediana de 5 + EMA, alarme, NVS, deep sleep, sem rede. Janela, taxa e custo de inferência medidos num não valem para o outro.
+2. **O nó que coletou não é o nó do produto.** Campanha: firmware do Lab 03, 5 s, leitura única, sem alarme, sem fila, sem boot, sem deep sleep. Produto/AP1: 600 s, mediana de 5 + EMA, alarme, NVS, deep sleep, sem rede. Janela, taxa e custo de inferência medidos num não valem para o outro. **Resolução (25/11):** o produto passa a ser o firmware do TermoLOG (LoRa + nó central + API) com o filtro da AP1; a coleta da AP3 roda **nele**, a 600 s, que é a taxa de produção (DP-11).
 3. **Nenhuma pendência da AP1 foi fechada na AP2** (RF-02, RNF-02, RF-04, timeout do DHT/CT-05, autonomia com bateria, RNF-04, RNF-05). Seguem abertas e entram no plano como regressão.
 4. **Há números que não fecham dentro da AP2** (1263 × 1213 leituras; 553 × 570 × 764 quedas; fases que somam 2019 em vez de 2003; autonomia com bases diferentes). Corrigir antes de usar esses números como baseline da AP3.
 5. **Nada do Módulo 3 está feito**: sem rótulos utilizáveis, sem janelas, sem características, sem baseline, sem custo de flash/RAM/tempo no ESP32, sem decisão de onde roda a inferência. O Cap. 5 da AP3 deve nascer da Ficha do Pipeline (pré-preenchida na seção 4).
-6. **Falta uma segunda campanha**, e ela é o item de maior prazo. Sem ela, o plano de testes de modelo (grupo C) não tem o que testar.
+6. **Falta coleta**, e ela é o item de maior prazo. Com a DP-10 (previsão) e a DP-11 (600 s), o modelo precisa de **dias** de série contínua (144 leituras/dia). Sem ela, o grupo C não tem o que testar.
 
 ---
 
@@ -24,16 +33,16 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 | # | Pendência | Estado na AP1 | Estado na AP2 | Ação / teste AP3 |
 |---|---|---|---|---|
 | H1 | RF-02: trocar faixa sem recompilar (10/10) | CT-02 "não atende", sem causa | igual; "nenhuma captura arquivada", sem dizer quantas das 10 funcionaram [A] | refazer com log: CT-02R |
-| H2 | RNF-02: latência ≤ 2 s | "≈5 s", sem cronômetro externo | igual | CT-03R com cronômetro/GPIO |
-| H3 | RF-04: log formal da cessação | só constatação informal | igual | CT-04R |
+| H2 | RNF-02: latência ≤ 2 s | "≈5 s", sem cronômetro externo | igual | **requisito revisto** (sem alarme local): latência da notificação, CT-03R |
+| H3 | RF-04: log formal da cessação | só constatação informal | igual | **requisito revisto**: a sala volta a "ok" no painel; CT-04R |
 | H4 | CT-05: sensor desconectado → laço de reboot (watchdog) | reprovado; correção prevista: timeout | **não tratado**; continua no Cap. 8 | CT-05R depois de implementar o timeout |
 | H5 | RNF-01: autonomia com bateria real | estimada (30 d) | recalculada com rádio (21 d), nunca medida | CT-07R |
 | H6 | RNF-04: extremos da faixa do DHT22 | não testado | não testado | CT-RNF04 |
 | H7 | RNF-05: interferência (compressor/AC) | não testado | "parcial" por 33 min de AC ligado, sem compressor, nó fora do fluxo de ar | CT-RNF05 |
 | H8 | RF-01 em velocidade real (600 s) | só modo acelerado (1 s de sono) | estimado: 608,7 s (+1,5 %) por dedução | CT-01R |
-| H9 | Falha do sensor não aciona alarme (N falhas seguidas) | "previsto" | não feito | CT-05R (critério inclui alarme) |
+| H9 | Falha do sensor não aciona alarme (N falhas seguidas) | "previsto" | não feito | CT-05R: o nó registra a falha; o **aviso** depende de o servidor detectar sensor mudo (issue no TermoLOG) |
 | H10 | Ensaios de robustez feitos com **DHT11**, produto usa DHT22 | declarado | declarado como limitação | repetir H4/H7 com DHT22 |
-| H11 | Corrente do alarme (buzzer + LED = 35 mA) é estimativa | estimada | estimada; fora da conta | CT-ENERGIA (medir) |
+| H11 | Corrente do alarme (buzzer + LED = 35 mA) é estimativa | estimada | estimada; fora da conta | **deixa de se aplicar**: sem buzzer/LED no produto. A linha "alarme" sai do orçamento de energia |
 
 ## 3. Inconsistências
 
@@ -44,9 +53,9 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 | I1 `[V]` | Tab. 3 diz RNF-04 → CT-05 "não testado — sensor não desconectado", mas Tab. 8 e §5.2 mostram o sensor desconectado (CT-05 reprovado, laço de reboot). | corrigida na AP2 (Tab. 3: "CT-05 é teste de robustez") |
 | I2 `[V]` | Tab. 3 aponta RNF-01 → CT-07; o Apêndice C só tem CT-01 a CT-06. | corrigida na AP2 (CT-07 criado) |
 | I3 `[V]` | DP-5 decide "processamento em servidor central" enquanto §3.1 diz "processamento inteiramente na borda". O texto da AP2 repete "decisão de alarme na borda (DP-5)". DP-5 trata de dado *agregado*; o alarme é outra coisa. | **aberta**: criar DP nova para a inferência (seção 5) e reescrever DP-5 |
-| I4 `[V]` | "Pulso a cada 5 s" (Tab. 8, Apêndice B, CT-03) × "60 s de sono, pulso de 3 s por ciclo" (Cap. 4). O `delay(3000)` bloqueante dentro de `avaliarAlarme()` torna a medida de latência ambígua. | aberta |
+| I4 `[V]` | "Pulso a cada 5 s" (Tab. 8, Apêndice B, CT-03) × "60 s de sono, pulso de 3 s por ciclo" (Cap. 4). O `delay(3000)` bloqueante dentro de `avaliarAlarme()` torna a medida de latência ambígua. | **encerrada pela decisão 1** (sem alarme local); o relatório diz por que o alarme saiu |
 | I5 `[V]` | CT-01: 961 s ÷ 99 ciclos, mas 99 registros dão 98 intervalos (9,81 s, não 9,7 s). Conclusão não muda. | aberta (baixa) |
-| I6 `[V]` | Tempo acordado "≈12 s" (4 + 8,4/8,5 + 0). | aberta (baixa) |
+| I6 `[V]` | Tempo acordado "≈12 s" (4 + 8,4/8,5 + 0). | aberta (baixa); no firmware novo não há janela serial de 4 s: medir de novo pelo `acordado_ms` do log `[C]` |
 | I7 `[V]` | Commit "0000000" e fonte "(data)" na Figura 3; 6 referências sem uso no texto. | placeholders corrigidos na AP2; referências continuam periféricas |
 
 ### 3.2 Dentro da AP2
@@ -72,11 +81,11 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 
 | # | Inconsistência | Evidência |
 |---|---|---|
-| F1 `[V]` | §3.1: "o alarme continua na borda nas duas versões" × mesma seção: o firmware da campanha "não tem alarme local"; Fig. 1 (linha da campanha) diz "sem alarme nem fila local". | PDF §3.1 |
+| F1 `[V]` | §3.1: "o alarme continua na borda nas duas versões" × mesma seção: o firmware da campanha "não tem alarme local"; Fig. 1 (linha da campanha) diz "sem alarme nem fila local". Na AP3 some a contradição: **nenhuma** versão tem alarme local (decisão 1). | PDF §3.1 |
 | F2 `[A]` | §3.1 do produto chama o firmware da campanha de "branch lab3"; o relatório mistura L1 (AP1) e L2 (campanha) como "o sistema" (confirmado pela sua própria nota em `observações.txt`, tabela L1–L5). Todo número de comunicação é do L2; todo número de alarme, do L1. | Cap. 8 |
 | F3 `[V]` | §4.6/Wokwi: `diagram.json` liga o DHT22 ao GPIO15 e o sketch lê o GPIO4 (`PINO_DHT = 4`). Simular no Wokwi "como está" não lê o sensor. | `firmware/diagram.json`, `sketch.ino:53` |
-| F4 `[A]` | Tempo de acordado: 12 s no orçamento, mas 4 s da janela serial não entram nas contas de "11,4 s sem `mqtt.loop()`" (seriam ≈15,4 s), o que muda o limite do keepalive. | §4.6, Apêndice A |
-| F5 `[A]` | LoRa de 8 bytes (id 2 + boot 2 + seq 2 + grandezas 4?) perde o `ts` do nó, mas Tab. 8 valoriza "a hora é a da medição". JSON "de 73 bytes" tem 74–75 com seq de 2–4 dígitos. | §5.3 |
+| F4 `[A]` | Tempo de acordado: 12 s no orçamento, mas 4 s da janela serial não entram nas contas de "11,4 s sem `mqtt.loop()`" (seriam ≈15,4 s), o que muda o limite do keepalive. | §4.6, Apêndice A. Histórico: o produto não usa mais MQTT |
+| F5 `[A]` | LoRa de 8 bytes (id 2 + boot 2 + seq 2 + grandezas 4?) perde o `ts` do nó, mas Tab. 8 valoriza "a hora é a da medição". JSON "de 73 bytes" tem 74–75 com seq de 2–4 dígitos. **O pacote real do produto tem 12 bytes** (versão, tipo, sensor 4 B, seq 2 B, temp 2 B, umid 2 B) e o `ts` é a hora do **recebimento** no nó central (NTP). O texto da AP3 cita o pacote real e declara essa semântica do `ts`. | §5.3; `no_borda.ino:152` |
 
 **Energia e custo**
 
@@ -86,21 +95,21 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 | E2 `[A]` | Os 21 d usam o "pior de 10 ciclos HTTP" (2,48 s). A campanha usou MQTT/TLS (mediana 3,16 s → 19 d). O máximo medido foi 8,99 s (≈12 d). Ciclos citados: 10, 12, 26 e 35, sem reconciliação. | Tab. 15, CT-07 |
 | E3 `[A]` | 300 mA do rádio = corrente da placa inteira em 5 V no medidor USB, digitada à mão no processamento (log mostrava 120 mA); somada com 45 mA da folha de dados (bateria 3,7 V). Com 120 mA, autonomia 26 d. | Seção 5.5, Cap. 8 |
 | E4 `[A]` | Tab. 10: estimativa de 22/09 (20–30 mAh/dia) "confirmada" por 29,7 mAh/dia (no teto da faixa; com TLS, 37,9, estoura). | Tab. 10, 15 |
-| E5 `[A]` | Custo: "no limite do teto, ou acima" para R$ 140,90–160,90 (140,90 < 150); 165,20 passa do teto; o nó central LoRa fica fora do custo por ponto; "custo por sala" × "por ponto". | Seção 3.5 |
+| E5 `[A]` | Custo: "no limite do teto, ou acima" para R$ 140,90–160,90 (140,90 < 150); 165,20 passa do teto; o nó central LoRa fica fora do custo por ponto; "custo por sala" × "por ponto". Com a DP-8 revista, **o nó central entra no custo** (rateado pelos nós de borda que atende). | Seção 3.5 |
 | E6 `[A]` | "Autonomia de dias a meses" (DP-4) × 30/21/7 dias. | DP-4 |
 
 **Afirmado, não medido**
 
 | # | Afirmação | Falta |
 |---|---|---|
-| N1 `[A]` | "Fase degradada causada por timeout de 1 s do cliente MQTT" tratada como fato (§5.7) e como hipótese (§5.7/§8). | teste A/B com `setTimeout(5000)`; latência ao broker |
+| N1 `[A]` | "Fase degradada causada por timeout de 1 s do cliente MQTT" tratada como fato (§5.7) e como hipótese (§5.7/§8). | o MQTT saiu do produto: o A/B (CT-42) foi cancelado. Na AP3, citar como **hipótese não testada** da AP2 |
 | N2 `[A]` | CT-14 esperava "todas as lacunas explicadas"; o resultado diz "coincidem com quedas" e causa em hipótese; Checklist (Apêndice E) marca "sim". | reconciliar Apêndice E |
-| N3 `[A]` | CT-15 "atende" mas a farmácia não foi medida; critério (−86 dBm p10) calibrado em ESP-NOW/BLE, nó usa WiFi. | medir no local ou rebaixar a "parcial" |
+| N3 `[A]` | CT-15 "atende" mas a farmácia não foi medida; critério (−86 dBm p10) calibrado em ESP-NOW/BLE, nó usa WiFi. | o enlace do produto agora é LoRa: medir RSSI/SNR e perda de pacote **do LoRa** no local (CT-47) |
 | N4 `[A]` | RNF-05 "parcial": sem limiar de "salto"; falha do DHT 4,7 % com AC × 3,6 % sem, sem teste estatístico. A degradação de conexão começa ≈16:30, *antes* do AC desligar. | ensaio dedicado |
 | N5 `[A]` | CT-07: bateria real não usada; "autonomia" é conta. | CT-07R |
 | N6 `[A]` | Testes automatizados de `gravador.py`/`qualidade.py` "não foram executados para este relatório"; conferência feita "por contagem independente no mesmo CSV". | CT-18/20 com segundo caminho independente |
 | N7 `[A]` | Memória livre não registrada; vazamento não avaliável em 3 h. | CT-38 |
-| N8 `[A]` | CT-16: servidor derruba o lote com vários desvios (HTTP 500), defeito não corrigido; "alertas abertos" não verificados. | corrigir ou declarar |
+| N8 `[A]` | CT-16: servidor derruba o lote com vários desvios (HTTP 500), defeito não corrigido; "alertas abertos" não verificados. | conferir no `main` do TermoLOG (o `AlertaService.abrir` foi refeito com `ON CONFLICT`); repetir o CT-16 com a `ponte_api.py` |
 
 **Rastreabilidade e redação**
 
@@ -123,40 +132,63 @@ A Ficha do Pipeline pede as respostas por escrito e diz que ela vira rascunho do
 | 1 | período e duração | `periodo_s` = 5 s; 16:01:32–18:48:26 = 10 014 s = 166,9 min `[V]` | — |
 | 2 | completude e maior lacuna | 63,1 % (1263/2003); **60,6 % com grandezas** (1213); maior lacuna 17:52:52–18:02:22 = 570 s ≈ 113 leituras `[V]`; explicação: queda da conexão ao broker (hipótese, não confirmada) | confirmar causa (CT-42) |
 | 3 | ts nulo e duplicatas | 0 e 0 `[V]`; **50 leituras sem grandezas** e 1 resíduo pré-reinício (seq 33). Política: marcar `sem_leitura`, nunca interpolar; remover duplicata por `(id, ts)`, não por `seq` (que recomeça no reinício) | decidir e testar (CT-19) |
-| 4 | rótulos e contagem | `ar_ligado` (16:01–16:35) e `ar_desligado` (16:35–fim). **1 transição**, 0 repetições | ≥ 10 eventos (CT-45) |
-| 5 | evento ou efeito? | O rótulo atual é *estado* (efeito: "cômodo com AC desligado há X"), não o instante do desligamento. A meta da AP3 ("detectar antes de a leitura sair da faixa") exige rótulo de **evento + horizonte** | definir tarefa (seção 5) |
-| 6 | erro da hora e quem anotou | ±~1 min (registro em minutos, "hora do relógio"); João Pedro, único observador. No CSV a temperatura é 24,1 °C às 16:35 e 26,0 °C às 16:41 `[V]` | canal de eventos com `ts` do mesmo relógio (CT-21) |
-| 7 | duração da janela | Fenômeno: +2 °C em ≈6 min e deriva > 2 h `[V]`. Janela ≥ 5 min (60 leituras) enxerga a inclinação | validar por sensibilidade (CT-29) |
-| 8 | passo e pureza | Janela 300 s / passo 150 s / completude ≥ 80 % / margem ±60 s no evento: **65 janelas possíveis, 26 válidas (11 ligado, 13 desligado, 2 de transição)** `[V]`. Janela 60/15: 308 válidas (118/182/8), porém com 75 % de sobreposição. Todas dependem de **um** evento | — |
-| 9 | três características | média de temperatura; **inclinação** (°C/min, mínimos quadrados); amplitude (máx–mín) ou desvio; para umidade, média e inclinação. Todas calculáveis no nó com acumuladores (Aula 15) | paridade nó × Python (CT-23) |
-| 10 | taxa basta? (Nyquist) | 5 s → só se vê o mais lento que 10 s: serve para uma subida de 6 min. **A 600 s do produto, Nyquist = 20 min**: o mesmo evento caberia em 1 amostra; a tarde inteira teria 17 leituras `[V]`. A EMA (α = 0,30, ≈3 ciclos) o suaviza ainda mais | decidir taxa do modelo × taxa do produto (seção 5) |
-| 11 | critério que decide onde infere | candidatos: *conectividade* (a fila e a reconexão falharam 764 vezes), *custo do rádio* (LoRa: 8 B, ~144 msg/dia) e *capacidade*. Latência não decide: o evento dura minutos | formalizar (DP-9) |
-| 12 | RAM da janela no nó | janela ÷ período × grandezas × bytes. Campanha: 300 s ÷ 5 s × 2 × 4 B = **480 B**. Produto a 600 s: janela de 1 h = 6 × 2 × 4 = **48 B** | confirmar no ESP32 (CT-33) |
-| 13 | veredito | **precisa de mais coleta** (1 evento, lacunas de até 570 s, 1 observador, 1 cômodo) | — |
+| 4 | rótulos e contagem | Na AP2: `ar_ligado` (16:01–16:35) e `ar_desligado` (16:35–fim), **1 transição**. Na AP3 (DP-10) o alvo é a **própria temperatura** *h* min à frente: não há rótulo manual. Os eventos do AC ficam como contexto para explicar o erro | dias de série a 600 s (CT-45) |
+| 5 | evento ou efeito? | Não se aplica ao alvo da AP3 (previsão). Vale para a análise do erro: anotar o **evento** (instante da troca do AC) e olhar o erro do modelo nos minutos seguintes | — |
+| 6 | erro da hora e quem anotou | AP2: ±~1 min, João Pedro, único observador. Na AP3, o alvo é medido pelo próprio sensor (o erro de hora é o do NTP do nó central, segundos); os eventos anotados só explicam o erro | — |
+| 7 | duração da janela | Fenômeno: +2 °C em ≈6 min e deriva > 2 h `[V]`. A 600 s, janela de entrada de 30–120 min = 3–12 leituras; horizonte *h* de 10–60 min | escolher no CT-22/CT-29 |
+| 8 | passo e pureza | Um par por leitura (passo = 600 s); par válido com ≥ 80 % da entrada e o alvo medido, sem atravessar lacuna. Na AP2 (5 s, uma tarde) não há série a 600 s que baste: 17 leituras `[V]` | contagem por dia (CT-21) |
+| 9 | três características | última leitura; **inclinação** (°C/min) dos últimos 30 min; média dos últimos 30 min; umidade como entrada extra. Em tempo físico, para o mesmo modelo servir à taxa de teste (DP-11) | CT-29 |
+| 10 | taxa basta? (Nyquist) | 5 s → só se vê o mais lento que 10 s: serve para uma subida de 6 min. **A 600 s do produto, Nyquist = 20 min**: o mesmo evento caberia em 1 amostra; a tarde inteira teria 17 leituras `[V]`. Consequência da DP-11 para a DP-10: a 600 s o modelo prevê a **tendência lenta** (deriva de dezenas de minutos a horas), não o degrau de 6 min logo depois de uma troca do AC. Declarar no Cap. 5 e medir o erro perto das trocas (CT-27) | — |
+| 11 | critério que decide onde infere | **capacidade** (decidido: servidor, DP-9). O nó de borda dorme 98 % do tempo e vê só o seu sensor; o modelo usa dias de histórico. Latência não decide (600 s); o rádio não muda (a leitura já vai inteira) | justificar com o CT-35/CT-37 |
+| 12 | RAM da janela no nó | não se aplica: a previsão roda no servidor. Referência: a 600 s, 2 h de entrada = 12 × 2 × 4 B = 96 B, o que mostra que caberia no nó; não foi para lá pela capacidade de histórico | — |
+| 13 | veredito | **precisa de mais coleta**: a AP2 tem uma tarde a 5 s; o modelo da AP3 precisa de ≥ 5 dias a 600 s | coleta contínua (6.5) |
 
 ### Lacunas adicionais do Módulo 3 sem nenhuma cobertura na AP2
 
-- **Baseline** (Aula 16, checklist 1). Na campanha, "sempre ar desligado" acerta ≈ 80 % das leituras após 16:35 `[V]` (2 h 13 min de 2 h 47 min); o modelo precisa vencer isso.
-- **Separação honesta** (checklist 2 e 3): por sessão/dia, hiperparâmetros só na validação, teste aberto uma vez.
-- **Métrica pelo erro mais caro** (checklist 4–6): falha climática não detectada. MCC e revocação por classe (Arablouei usa MCC; Fouda mostra que 95 % de acurácia esconde 1 em cada 5–7 incêndios perdidos).
-- **Prevalência**: precisão que depende da frequência real de falhas.
-- **Tabela de custo estilo Tabela 8** (Aula 17): flash, RAM, tempo, energia, rádio, com "medido × afirmado".
+- **Baseline** (Aula 16, checklist 1). Para previsão, a **persistência** ("a temperatura daqui a *h* é a de agora") é o baseline que o modelo precisa vencer, junto com a média recente e a tendência linear.
+- **Separação honesta** (checklist 2 e 3): **temporal** (o teste vem depois do treino), hiperparâmetros só na validação, teste aberto uma vez.
+- **Métrica pelo erro mais caro** (checklist 4–6): MAE, RMSE e **erro máximo**, porque um erro grande perto do limite da faixa é o que custa. Olhar o erro perto das trocas do AC (o modelo não prevê o clique do controle).
+- **Uso da previsão**: quantas saídas de faixa ela anunciaria com antecedência, e quantos avisos falsos por dia (CT-28).
+- **Tabela de custo estilo Tabela 8** (Aula 17): com a inferência no servidor, vira a justificativa da DP-9: custo medido no servidor e custo **estimado** no ESP32 (CT-35), mais o rádio (CT-37).
 - **Resultado do Lab 04** (acerto × custo, int8 × float32, EON). Não há ficha nem números nos arquivos; o relatório deve citar a variação da equipe e conclusões.
-- **Onde roda cada etapa** (Parte D da Ficha): sincronizar, janelar, rotular, treinar, inferir; nó × gateway × nuvem.
+- **Onde roda cada etapa** (Parte D da Ficha): sincronizar, janelar, rotular, treinar, inferir; nó × gateway × nuvem. Com a DP-8 revista, o "gateway" da Ficha é o **nó central**, e a sincronização (hora NTP no recebimento) já roda nele.
 - **Referências do módulo**: Arablouei et al. (2023), Fouda et al. (2022), Warden e Situnayake (2019), David et al. (2021, TFLM), Banbury et al. (2021, MLPerf Tiny), Zhou et al. (2019), Hammerla e Plötz (2015), docs do Edge Impulse. As 6 referências atuais (ESP32/MQTT/ESP-NOW) não cobrem ML.
 - **Declaração de IA** atualizada para o ciclo (R2).
 
 ---
 
-## 5. Decisões a tomar antes de testar (cada uma vira DP no Cap. 3)
+## 5. Decisões de projeto da AP3 (cada uma vira DP no Cap. 3)
+
+### 5.1 Tomadas (25/11)
+
+| DP | Decisão | Alternativas descartadas | Por quê | Consequência |
+|---|---|---|---|---|
+| **DP-8 (revista)** | rádio **LoRa 915 MHz**: nó de borda → nó central → API por HTTPS | ESP-NOW (proposta da AP2); Wi-Fi direto em cada nó (campanha da AP2) | o módulo chegou; o firmware do produto já usa LoRa com ack, 3 tentativas e fila no nó central; o nó de borda não sobe Wi-Fi nem TLS, e o pacote tem 12 B | o nó central entra no custo (E5); `ts` = hora do recebimento no nó central; o RSSI é do LoRa e é medido no nó central (CT-47); MQTT e broker saem do produto, e a campanha da AP2 vira histórico |
+| **DP-9** | a previsão roda **no servidor** | no nó de borda; no nó central (*gateway*); cascata | ver o quadro abaixo | o grupo D (custo no ESP32) perde o objeto e vira justificativa da DP-9; RF-11 passa a ser do servidor |
+| **DP-10** | tarefa = **previsão de série temporal**: prever a temperatura da sala *h* minutos à frente a partir das leituras anteriores (regressão) | classificação de estado; evento + horizonte; anomalia | o produto quer saber **para onde a temperatura vai**, não reconhecer o que já aconteceu. A regressão também não depende de ter muitos eventos anotados | sai o rótulo de evento; o alvo é a própria série. Métricas: MAE, RMSE e erro máximo contra a **persistência** e outros baselines. A separação é **temporal** (o teste vem depois do treino) |
+| **DP-11** | **produção a 600 s** (RF-01 da AP1); **modo de teste a 60 s ou 20 s**, só para a apresentação | 60 s em produção | autonomia: a rajada ocupa 1,6 % do tempo a 600 s e 16 % a 60 s | o modelo é treinado na série de 600 s, que precisa de **dias** de coleta contínua (6.5). O modo de teste é uma compilação com `-D JANELA_ENVIO_S=20` ou `60`; ver "Taxa de teste e modelo" abaixo |
+| **DP-13** | base do firmware = **TermoLOG `main` `8b1ad35`** + adaptações da AP3 | "firmware unificado" AP1 + Lab 03 | o firmware do produto já tem rede, fila, sono, relógio e idempotência | as etapas FW-0 a FW-9 saem; ficam os patches de `firmware/termolog-adaptacoes/` |
+| **DP-14** | **sem alarme local**; aviso = notificação do servidor (Telegram e e-mail) quando a sala sai da faixa | buzzer/LED no nó (AP1) | a faixa vive no servidor e é editada no painel; o aviso chega a quem age | RF-03, RNF-02 e RF-04 da AP1 revistos (6.3); H11 e I4 deixam de se aplicar |
+| **DP-15** | filtro = **mediana de 5** em rajada (2,1 s entre amostras, ≥ 3 válidas), **sem EMA** | média de 5 espaçadas (`main`); mediana + EMA (AP1) | a mediana rejeita uma leitura mal decodificada sem atraso entre ciclos; a EMA atrasaria o alerta 2–3 ciclos e não tinha o que filtrar (AP2: 0 picos > 0,3 °C, σ ≈ 0,03 °C) | ~9 s acordado por ciclo; o CT-RNF05 confere se perto do compressor aparecem picos |
+
+**Por que o servidor (DP-9), pelos cinco critérios da Aula 15:**
+- **Latência:** não decide. Uma leitura a cada 10 min e uma previsão de dezenas de minutos à frente toleram segundos de rede.
+- **Custo do rádio:** não muda. A leitura já vai inteira ao servidor (12 B a cada 600 s), porque a regra de faixa roda lá.
+- **Conectividade:** pesa contra o servidor. Sem rede não há previsão, mas também não há notificação, e as leituras esperam na fila do nó central e chegam depois.
+- **Privacidade:** a temperatura de uma sala não é dado sensível.
+- **Capacidade:** decide a favor do servidor. O nó de borda passa 98 % do tempo em deep sleep e vê só o seu sensor; o modelo usa o histórico (dias) e pode ser retreinado sem regravar placas.
+
+Para o Módulo 3 não ficar sem a parte de borda, o relatório traz **com números** por que o ESP32 não foi escolhido (CT-35 opcional: estimativa do Edge Impulse de tempo, RAM e flash do mesmo modelo no ESP32).
+
+**Taxa de teste e modelo (DP-11):** um modelo treinado com passos de 10 min não pode ser aplicado tal qual a leituras de 20 s, porque "3 passos à frente" deixaria de ser 30 min. Recomendação: definir as entradas e o horizonte **em tempo físico**, e não em número de leituras. Exemplos: última leitura, média e inclinação (°C/min) dos últimos 30 min, horizonte *h* = 30 min. Assim o mesmo modelo serve às duas taxas, e o CT-48 confere o erro nas duas. Se não funcionar, a apresentação mostra a cadeia ao vivo no modo de teste (leitura → painel → notificação) e a previsão sobre a série de 600 s gravada.
+
+### 5.2 A decidir
 
 | DP | Decisão | Opções | Recomendação da varredura |
 |---|---|---|---|
-| DP-9 | Onde roda a inferência | nó / gateway / nuvem (Colab) / cascata | Nó, com cascata: limiar barato (AP1) decide o caso comum; modelo só nas janelas suspeitas. Critérios: conectividade, rádio, capacidade (Aula 15). Registrar o descarte da nuvem **com número** |
-| DP-10 | Tarefa de ML | classificação (ligado/desligado/falha) · detecção de anomalia (só "normal") · regressão (taxa de subida) | Com poucos eventos, anomalia ou regressão sobre a inclinação são mais defensáveis que classificação supervisionada (Aula 16, pergunta 3). Decidir **antes** da campanha 2, pois define o rótulo |
-| DP-11 | Janela, passo, taxa | W, S, `periodo_s` | Coletar a 5 s para estudar a janela; reamostrar a 600 s *offline* para mostrar o que o produto veria; escolher taxa do nó pelo fenômeno, não pela conveniência (Nyquist) |
-| DP-12 | Ferramenta até o chip | Edge Impulse · TFLM à mão · CMSIS/limiar estatístico | Edge Impulse reproduz o Lab 04 e gera a biblioteca Arduino; ressalva de Arablouei: características fixas (*spectral*) podem ser pouco úteis numa série quase DC, então justificar *raw*/estatísticas |
-| DP-13 | Firmware unificado | L1 + L2 + fila + boot + modelo | obrigatório: a AP3 não pode medir custo num firmware que não é o do produto |
+| DP-12 | Modelo e ferramenta | persistência / média móvel / tendência linear (baselines) · regressão linear com atrasos · árvore (*gradient boosting*) · MLP pequena; Python no servidor (scikit-learn) | começar pelos baselines e por uma regressão linear com atrasos; só subir de complexidade se o MAE cair de forma clara no teste temporal. O Edge Impulse fica opcional, para a estimativa de borda (CT-35) |
+| DP-16 | Como juntar os repositórios | submódulo · subtree · tudo no TermoLOG · separados | **adiada pela equipe**; opções em `AP3-firmware-ES2-x-roteiro.md`, seção 6. Até lá, o firmware vale como os patches desta pasta e o commit-base citado |
+| — | Horizonte *h* e entradas | *h* = 10, 30, 60 min; janela de entrada de 30 a 120 min | escolher *h* pelo uso: com 30 min, dá tempo de agir antes de a sala sair da faixa. Variar uma coisa por vez (CT-29) |
 
 ---
 
@@ -164,10 +196,18 @@ A Ficha do Pipeline pede as respostas por escrito e diz que ela vira rascunho do
 
 ### 6.1 Identificação e escopo
 
-- **Objeto**: pipeline de dados, modelo e firmware unificado do TermoLOG (nó ESP32 + DHT22), mais regressão das pendências da AP1/AP2.
-- **Fora do escopo declarado**: LoRa em hardware (módulo não chegou; se chegar, entra como CT-L1/L2 opcional), painel/servidor além do que já foi testado no CT-16.
-- **Numeração**: continua a da AP2 (CT-18 em diante) para a Tabela de rastreabilidade não perder o histórico. Reexecuções levam o sufixo `R`.
-- **Congelamento**: tag `ap3-rc` no firmware, `gravador/` e script de pipeline antes de qualquer teste "oficial"; o commit entra no Cap. 4.
+- **Objeto**:
+  - o firmware do produto TermoLOG: o nó de borda (ESP32 + DHT22 + LoRa) e o nó central (ESP32, LoRa + Wi-Fi), com as adaptações da AP3;
+  - a API até a notificação (Telegram e e-mail);
+  - o pipeline de dados e o **modelo de previsão no servidor**;
+  - a regressão das pendências da AP1/AP2, com os requisitos revistos.
+- **Fora do escopo declarado**:
+  - inferência no ESP32 (DP-9): só a estimativa de custo para justificar a decisão;
+  - o painel, além do que os testes usam;
+  - o controle do ar-condicionado por infravermelho, usado só como fonte de evento;
+  - ESP-NOW/BLE (L4), cujo resultado fica na AP2.
+- **Numeração**: continua a da AP2 (CT-18 em diante). Reexecuções levam o sufixo `R`, e um CT cancelado mantém o número com o motivo.
+- **Congelamento**: tag `ap3-rc` no TermoStats, com o commit do firmware citado (commit-base + patches, até a DP-16), antes de qualquer teste "oficial". O commit entra no Cap. 4.
 
 ### 6.2 Níveis de veredito e evidência
 
@@ -177,24 +217,46 @@ A Ficha do Pipeline pede as respostas por escrito e diz que ela vira rascunho do
 | **atende em parte** | cumprido sob condição declarada (ex.: bancada em vez de campo), ou n pequeno; dizer qual |
 | **não atende** | critério não cumprido; **documentar causa provável e próximo passo** (conforme instruções AP2: teste que falhou e está documentado vale mais que teste não feito) |
 | **não executado** | prazo/hardware; nunca disfarçar de "atende" |
+| **cancelado** | o objeto do teste saiu do produto por uma DP; citar a DP |
 
-Regras gerais: (a) todo CT cita o requisito, o commit e o arquivo de evidência; (b) todo número reportado tem procedência e unidade; (c) contagem sempre por **segundo caminho independente** quando possível (contador local do nó × CSV), lição do CT-17/bateria de rádio da AP2; (d) lacunas nunca interpoladas.
+Regras gerais:
+- (a) todo CT cita o requisito, o commit e o arquivo de evidência;
+- (b) todo número reportado tem procedência e unidade;
+- (c) contagem sempre por **segundo caminho independente** quando possível: o log `[C]` do nó de borda × o log `[R]` do nó central × as leituras na API;
+- (d) lacunas nunca são interpoladas;
+- (e) todo log serial é gravado com a hora do computador (`pio device monitor -f time | tee log_CTxx.txt`);
+- (f) **em série temporal, nada de embaralhar**: o teste é sempre um trecho posterior ao treino.
 
-### 6.3 Requisitos novos (propostos; limiares em itálico a ratificar pela equipe)
+### 6.3 Requisitos
+
+**Revistos da AP1 (por causa da DP-14)**
 
 | ID | O sistema deve… | Critério de aceitação |
 |---|---|---|
-| RF-09 | gerar `janelas.csv` a partir de `mensagens.csv` + `eventos.csv` por um script reprodutível | mesmas entradas → mesmo hash; contagens iguais às do `qualidade.py` |
-| RF-10 | janelar com duração, passo, completude e pureza declarados | janela válida: *≥ 80 %* dos pontos, 1 só rótulo, margem de borda declarada |
-| RF-11 | inferir a classe/anomalia **no nó** e publicar só o resultado (e características, se for o caso) | N janelas de teste: saída do nó = saída do modelo em Python (paridade) |
-| RF-12 | guardar leituras em fila local durante quedas e identificar o boot (fecha RF-06/RF-08 da AP2) | queda de 2 min → 0 leituras perdidas; boot muda após EN |
-| RF-13 | manter o alarme por limiar (AP1) ativo mesmo com o modelo | alarme dispara em 10/10 ensaios |
-| RNF-09 | acerto no **teste separado por sessão** | revocação da classe "falha" ≥ *0,90* e MCC acima do baseline por margem *≥ 0,2*; reportar por classe |
-| RNF-10 | caber no ESP32 com o firmware completo (WiFi + MQTT + modelo) | flash e RAM pico medidos; RAM livre ≥ *100 KB* com tudo ligado |
-| RNF-11 | latência de inferência pequena frente ao passo da janela | p95 ≤ *10 %* do passo |
-| RNF-12 | autonomia recalculada com inferência e rádio, com procedência por linha | ≥ *30 d* ou declarar o déficit; sem misturar mA de 5 V com mA de bateria |
-| RNF-13 | completude da campanha 2 | ≥ 95 % das leituras esperadas (RNF-07 da AP2), contando só leituras com grandezas |
-| RNF-14 | rótulo com erro de hora conhecido | erro de borda ≤ *10 s* (canal de eventos) |
+| RF-01 | ler e enviar a cada 600 s em produção | ≥ 20 intervalos consecutivos dentro de 600 s ± 10 % |
+| RF-02 | permitir trocar a faixa da sala sem recompilar | troca pelo painel; 10/10 persistem e a leitura seguinte é classificada pela faixa nova |
+| RF-03 (revisto) | notificar por Telegram e e-mail toda saída de faixa da sala | 10/10 saídas notificadas nos dois canais |
+| RNF-02 (revisto) | notificar a tempo | latência (fim da rajada que saiu da faixa → mensagem recebida) ≤ janela + ciclo + *60 s* |
+| RF-04 (revisto) | refletir o retorno à faixa | o status da sala volta a "ok" na primeira leitura dentro da faixa; o alerta fica pendente até alguém encerrá-lo com a ação corretiva, sem nova notificação enquanto pendente |
+| RNF-05 | filtrar leitura espúria | nenhum pico isolado na série da mediana perto do compressor (limiar declarado antes) |
+
+**Novos da AP3** (limiares em itálico a ratificar)
+
+| ID | O sistema deve… | Critério de aceitação |
+|---|---|---|
+| RF-09 | gerar o conjunto de treino (pares entradas → alvo) a partir de `mensagens*.csv` por um script reprodutível | mesmas entradas → mesmo hash; contagens iguais às do `qualidade.py` |
+| RF-10 | montar os pares com janela de entrada, horizonte *h* e completude declarados, sem atravessar lacunas | par válido: *≥ 80 %* dos pontos da janela de entrada e o alvo medido (nunca interpolado) |
+| RF-11 | prever no servidor a temperatura *h* min à frente a cada leitura nova | previsão disponível antes da leitura seguinte; mesma saída que o modelo no notebook (paridade) |
+| RF-12 | não perder leitura com o Wi-Fi ou a API fora do ar e identificar reinícios do nó de borda | Wi-Fi fora por 2 min → 0 leituras perdidas (fila do nó central); `boot` muda após EN e corte de energia |
+| RF-13 | manter a regra de faixa decidindo a notificação com o modelo ativo | a previsão não suprime nem atrasa a notificação de faixa |
+| RF-14 | oferecer o modo de teste (20 s ou 60 s) para a apresentação | a cadeia leitura → API → painel → previsão funciona na taxa de teste |
+| RNF-09 | prever melhor que o óbvio | no **teste temporal**, MAE do modelo ≤ *0,8* × MAE da persistência no horizonte *h*; reportar MAE, RMSE e erro máximo, também perto das trocas de estado do AC |
+| RNF-10 | caber folgado no servidor | tempo por previsão e memória medidos; tempo ≪ 600 s |
+| RNF-12 | autonomia do nó de borda a 600 s com a rajada e o LoRa, com procedência por linha | ≥ *30 d* ou declarar o déficit; sem misturar mA de 5 V com mA de bateria |
+| RNF-13 | completude da coleta | ≥ 95 % das leituras esperadas por dia, contando as gravadas na API |
+| RNF-15 | enlace LoRa confiável no local | perda de leitura (depois das 3 tentativas) ≤ *1 %*; RSSI e SNR (p10, mediana) declarados |
+
+RNF-11 (latência de inferência no ESP32) e RNF-14 (erro do rótulo de evento) saem: a inferência não roda no ESP32 (DP-9), e o alvo não é mais um evento (DP-10). Os eventos anotados continuam úteis para **explicar** o erro (CT-27).
 
 ### 6.4 Casos de teste
 
@@ -204,110 +266,113 @@ Prioridade: **P0** bloqueia o relatório; **P1** necessário para a nota de robu
 
 | ID | Req. | Procedimento resumido | Critério | Evidência | Pri. |
 |---|---|---|---|---|---|
-| CT-02R | RF-02 | 10 mudanças de faixa via SET, SHOW antes/depois, reiniciar sem RESET | 10/10 persistem | captura serial de cada tentativa; se falhar, **a causa** | P0 |
-| CT-03R | RF-03, RNF-02 | aquecer o sensor com a faixa estreita; cronômetro externo ou GPIO/osciloscópio/LED+vídeo; 10 ensaios | disparo 10/10; latência medida (mediana, máx.) ≤ 2 s ou meta revista com justificativa | planilha 10 linhas + vídeo | P0 |
-| CT-04R | RF-04 | repetir CT-03 e retirar a fonte | alarme cessa em ≤ 1 ciclo; log serial com horas | log | P1 |
-| CT-05R | CT-05 + H9 | implementar timeout < watchdog; desconectar DHT22 (não DHT11) | sem laço de reboot; "falha de leitura" impressa; **após N falhas, alarme/aviso no tópico** | log, commit do timeout | P0 |
-| CT-01R | RF-01 | rodar ≥ 25 ciclos a 600 s reais (ou log com marca de sono e de parte ativa) | 20 ciclos consecutivos em 600 s ± 10 % | log com `millis()` por fase | P1 |
-| CT-07R | RNF-01 | bateria 18650 real **ou** medição de corrente média em ≥ 3 ciclos completos com medidor na linha da bateria | autonomia calculada com corrente de bateria; sem mistura 5 V/3,7 V | planilha, foto do arranjo | P0 |
-| CT-RNF04 | RNF-04 | ensaio nos extremos da faixa (câmara fria/ambiente quente), pelo menos 2 pontos fora do típico | leitura dentro da incerteza declarada (±0,5 °C) vs. termômetro de referência | tabela de pares | P2 |
-| CT-RNF05 | RNF-05 | nó junto ao compressor/AC ligado vs. desligado, DHT22, mediana ligada vs. desligada | nenhum outlier com mediana; mostrar gráfico "antes e depois" prometido na AP1 | série bruta e filtrada | P1 |
+| CT-02R | RF-02 | 10 trocas de faixa pelo painel (valores diferentes); conferir em `GET /salas` e na classificação da leitura seguinte; reiniciar o backend e conferir de novo | 10/10 persistem | capturas + respostas da API | P0 |
+| CT-03R | RF-03, RNF-02 | 10 saídas de faixa (aquecer o sensor ou baixar o máximo da faixa no painel); anotar o fim da rajada (`[C]` com hora do PC), a `data_hora` do alerta na API e a chegada no Telegram e no e-mail. Pode rodar no modo de teste (20 s), declarando a janela usada | 10/10 nos dois canais; mediana e máximo ≤ janela + ciclo + *60 s*; decompor rajada → nó central → API → mensagem | planilha 10 linhas + capturas | P0 |
+| CT-04R | RF-04 | repetir o CT-03R e retirar a fonte de calor | status "ok" na primeira leitura dentro; 0 notificações novas enquanto o alerta está pendente; encerrar registra quem, quando e a ação | capturas do painel + API | P1 |
+| CT-05R | CT-05, H9 | DHT22 (não DHT11) desconectado por 10 min (modo de teste) | 0 reinícios (`boot` igual); `[E] evento=falha_dht` a cada janela e `falha_dht_persistente` após N; sem a issue "sensor mudo" no TermoLOG, **atende em parte** | log + hash | P0 |
+| CT-01R | RF-01 | ≥ 25 ciclos a **600 s** reais (sai da própria coleta contínua, 6.5) | ≥ 20 intervalos consecutivos dentro de ± 10 % (intervalos entre as `data_hora` da API ou hora do PC no log) | log / CSV | P1 |
+| CT-07R | RNF-01, RNF-12 | medidor na linha da bateria do **nó de borda**, ≥ 3 ciclos; fases: sono, rajada, rádio (TX + espera do ack) | autonomia a 600 s com procedência por linha; sem alarme no orçamento | planilha + foto | P0 |
+| CT-RNF04 | RNF-04 | ≥ 2 pontos fora do típico, com termômetro de referência | \|erro\| ≤ ±0,5 °C | tabela de pares | P2 |
+| CT-RNF05 | RNF-05 | nó junto ao compressor, AC ligado × desligado; série bruta = as 5 amostras de cada rajada no `[C]` | picos contados na série bruta com limiar declarado antes; nenhum pico na mediana | séries bruta e filtrada | P1 |
 
 #### Grupo B — Dados e pipeline
 
 | ID | Req. | Procedimento | Critério | Pri. |
 |---|---|---|---|---|
-| CT-18 | RF-09 | abrir `mensagens.csv` (2597 linhas: 1263 telemetria, 1334 status), uma coluna por grandeza | contagens iguais às de `qualidade.py` e às deste documento; 0 payload ilegível | P0 |
-| CT-19 | RF-09 | limpar: `ts` nulo, duplicatas por `(id, ts)` (e `(id, boot, seq)` quando houver boot), 50 `sem_leitura`, resíduo seq 33 | 1213 leituras com grandezas; cada descarte contado e justificado em tabela | P0 |
-| CT-20 | RF-09 | sincronizar no `ts` (não na chegada), grade de 5 s, lacunas como NaN | reproduz 138 lacunas / 4387 s / 63,1 %; **0 valores interpolados** | P0 |
-| CT-21 | RF-10, RNF-14 | rotular pelo `eventos.csv`; sensibilidade do rótulo a ±30/60/120 s | relatar nº de janelas e métricas para cada erro; janela mista descartada | P0 |
-| CT-22 | RF-10 | janelar (W, S, completude, pureza); **controle**: rodar o mesmo script nos dados de demonstração do notebook da aula, se disponíveis | demo: 4094 → 4075 leituras limpas e 142 janelas → 127 válidas (valores da Aula 15); campanha: tabela de janelas por (W, S, rótulo) | P1 |
-| CT-23 | RF-11 | mesma janela calculada em Python e no ESP32 (média, inclinação, amplitude, desvio) | |Δ| ≤ *1e-3* (float32); janela vinda de `janela.h` colada no sketch | P0 |
-| CT-24 | RNF-09 | separação sem vazamento: verificação automática | nenhum par treino-teste com sobreposição temporal; folga ≥ 1 janela entre sessões | P0 |
+| CT-18 | RF-09 | abrir os `mensagens*.csv` (AP2: 2597 linhas; coleta da AP3: `mensagens_api.csv` do `importar_api.py`) | contagens iguais às do `qualidade.py`; 0 payload ilegível | P0 |
+| CT-19 | RF-09 | limpar: `ts` nulo, duplicatas por `(id, ts)`, `sem_grandezas`, faixa física | cada descarte contado (AP2: 1213 leituras com grandezas) | P0 |
+| CT-20 | RF-09 | sincronizar no `ts`, na grade de 600 s, com lacunas como NaN | completude por dia; **0 interpolados** | P0 |
+| CT-21 | RF-10 | montar os pares (janela de entrada → alvo em *h*) **[FALTA CÓDIGO]** (`pipeline/pares.py`) | par só com alvo medido e entrada ≥ 80 % completa; contagem de pares por dia; hash reprodutível | P0 |
+| CT-22 | RF-10 | sensibilidade: janela de entrada 30/60/120 min × *h* 10/30/60 min | tabela de pares por combinação | P1 |
+| CT-23 | — | **cancelado** (DP-9): a paridade nó × Python era para a inferência no ESP32 | — | — |
+| CT-24 | RNF-09 | separação temporal sem vazamento: o teste começa depois do fim do treino, com folga ≥ janela de entrada + *h* (`vazamento.py` adaptado **[FALTA CÓDIGO]**) | nenhum alvo de treino dentro do período de teste; nenhum ponto do teste na entrada de um par de treino | P0 |
 
-#### Grupo C — Modelo
-
-| ID | Req. | Procedimento | Critério | Pri. |
-|---|---|---|---|---|
-| CT-25 | RNF-09 | baselines: classe majoritária e limiar de inclinação | acerto e MCC do baseline publicados **ao lado** do modelo | P0 |
-| CT-26 | RNF-09 | treino/validação/teste por sessão; hiperparâmetros escolhidos só na validação; teste aberto uma vez (data, hash do commit) | protocolo em tabela; sem retreino após ver o teste | P0 |
-| CT-27 | RNF-09 | matriz de confusão do teste; revocação, precisão e MCC por classe | revocação da falha ≥ *0,90*; erros comentados | P0 |
-| CT-28 | RNF-09 | precisão projetada para a prevalência real (falhas/mês) e alarmes falsos por dia | número reportado com a prevalência assumida | P1 |
-| CT-29 | RNF-09, RNF-10 | uma mudança por vez (como o Lab 04): janela (V1), passo (V2), características × raw (V3), rede mínima/grande (V4/V5), taxa (V6) | tabela acerto × custo; dizer se a mudança mexeu mais no acerto ou no custo | P1 |
-| CT-30 | RNF-09 | leave-one-session-out e, se houver, outro cômodo/nó | MCC por sessão com dispersão (Arablouei: separar por animal) | P1 |
-| CT-31 | RNF-09 | robustez a lacunas: apagar 20 %/40 % dos pontos das janelas de teste | acerto cai quanto? (liga com a fase degradada da AP2) | P2 |
-
-#### Grupo D — Custo no ESP32 (a "Tabela 8" de vocês)
+#### Grupo C — Modelo (previsão)
 
 | ID | Req. | Procedimento | Critério | Pri. |
 |---|---|---|---|---|
-| CT-32 | RNF-10 | flash: binário com e sem modelo (saída do build) | bytes de código e de parâmetros separados | P0 |
-| CT-33 | RNF-10 | RAM: `esp_get_free_heap_size()` e `esp_get_minimum_free_heap_size()` com WiFi + MQTT + fila + modelo | RAM pico medida **com o resto ligado**, não só a do modelo | P0 |
-| CT-34 | RNF-11 | tempo de DSP e de inferência por `micros()` em ≥ 100 janelas | mediana, p95, máx.; p95 ≤ 10 % do passo | P0 |
-| CT-35 | RNF-10 | int8 × float32; EON × TFLite; estimativa do Studio × medido | tabela com as duas colunas e o erro da estimativa (Lab 04, E7/Opcional A) | P1 |
-| CT-36 | RNF-12 | corrente durante a inferência e em repouso, ≥ 3 repetições; recalcular autonomia | procedência por linha; **energia por inferência** (a coluna que falta na Tabela 8 do artigo) | P1 |
-| CT-37 | RNF-12 | rádio: bytes por mensagem e mensagens/dia: bruto × características × só classe | comparar com o limite do canal (Aula 14/15) | P1 |
-| CT-38 | RNF-10 | 3 h+ de inferência contínua com `min_free_heap` registrado a cada janela | sem tendência de queda (fecha N7) | P1 |
+| CT-25 | RNF-09 | baselines no mesmo teste: **persistência** (ŷ(t+h) = y(t)), média dos últimos 30 min, tendência linear | MAE, RMSE e erro máximo publicados **ao lado** do modelo | P0 |
+| CT-26 | RNF-09 | protocolo temporal: treino nos primeiros dias, validação no seguinte, teste nos últimos; hiperparâmetros só na validação; teste aberto **uma vez** (data, hash) | tabela do protocolo; sem retreino depois de ver o teste | P0 |
+| CT-27 | RNF-09 | erro no teste: MAE, RMSE, erro máximo; gráfico previsto × real; erro separado perto das trocas do AC (eventos anotados) e longe delas | MAE ≤ *0,8* × persistência; dizer onde o modelo erra | P0 |
+| CT-28 | RF-13 | uso da previsão para aviso antecipado: quantas saídas de faixa do teste a previsão anunciou com ≥ *h*/2 de antecedência, e quantos avisos falsos por dia | número reportado; a regra de faixa continua decidindo a notificação | P1 |
+| CT-29 | RNF-09 | uma mudança por vez (como o Lab 04): janela de entrada, *h*, entradas (só atrasos × atrasos + inclinação + umidade), modelo (linear × árvore × MLP) | tabela erro × complexidade; dizer se a mudança valeu | P1 |
+| CT-30 | RNF-09 | *walk-forward*: treinar até o dia *d*, testar no dia *d*+1, para cada *d* | MAE por dia, com média ± desvio | P1 |
+| CT-31 | RNF-09 | robustez a lacunas: apagar 1, 2 e 3 leituras seguidas na entrada | quanto o MAE piora; o que o serviço faz quando falta leitura | P2 |
+
+#### Grupo D — Custo (justificativa da DP-9)
+
+| ID | Req. | Procedimento | Critério | Pri. |
+|---|---|---|---|---|
+| CT-32 | RNF-10 | tempo por previsão e memória do serviço no servidor, ≥ 100 previsões | mediana, p95, máx.; tempo ≪ 600 s | P1 |
+| CT-33…CT-34 | — | **cancelados** (DP-9): RAM e tempo de inferência no ESP32 | — | — |
+| CT-35 | — | opcional: o mesmo modelo no Edge Impulse (regressão), placa-alvo ESP32: tempo, RAM e flash **estimados** | tabela "caberia no ESP32? quanto custaria?" para justificar a DP-9 com número | P2 |
+| CT-36 | — | **cancelado** (DP-9): energia por inferência no nó | — | — |
+| CT-37 | DP-9 | rádio: 12 B por leitura × 144 leituras/dia no LoRa; comparar com "só a previsão" | tabela; mostra que inferir na borda não economizaria rádio | P1 |
+| CT-38 | — | **cancelado** (DP-9): vazamento de heap durante a inferência no ESP32 | — | — |
 
 #### Grupo E — Integração e campo
 
 | ID | Req. | Procedimento | Critério | Pri. |
 |---|---|---|---|---|
-| CT-39 | RF-12, RF-13 | build do firmware unificado (mediana+EMA+alarme+NVS+MQTT+fila+boot+modelo) | compila e roda 1 h sem reboot espúrio; um único commit para tudo | P0 |
-| CT-40 | RF-12 | derrubar o WiFi por 2 min; comparar contador local × CSV | 0 leituras perdidas; completude 100 % na janela | P0 |
-| CT-41 | RF-12 | EN pelo botão e corte de energia; reinício com primeira leitura perdida | `boot` muda; 0 duplicata, 0 perda falsa; reinício detectado sem depender de `seq` voltar a 1 | P1 |
-| CT-42 | RNF-13 | A/B do timeout MQTT (1 s × 5 s), mesma carga, ≥ 1 h cada; medir latência ao broker | contagem de offline/h antes e depois; causa confirmada ou refutada | P0 |
-| CT-43 | RF-11 | evento real (AC desligado) → inferência no nó → publicação → painel | latência evento→alerta cronometrada com relógio externo; classe correta | P0 |
-| CT-44 | RF-13 | com o modelo ativo, forçar leitura fora da faixa | alarme local 10/10; nenhum falso alarme em 1 h estável | P1 |
-| CT-45 | RNF-13, RNF-14 | **campanha 2** (ver 6.5) | ≥ 95 % de completude (leituras com grandezas); eventos via canal de eventos; `qualidade.py` com ts nulo, boot, sem-grandezas e rssi separados | P0 |
-| CT-46 | — | (opcional, 30/11) broker próprio com autenticação; certificado verificado em vez de `setInsecure()` | conexão rejeitada sem credencial | P2 |
+| CT-39 | RF-12, RF-13 | os dois nós gravados com o commit da entrega, rodando ≥ 24 h a 600 s (parte da coleta) | 0 reinícios espúrios (`[E] evento=boot`); leituras chegando à API | P0 |
+| CT-40 | RF-12 | desligar o Wi-Fi do nó central por 2 min (modo de teste) | leituras com ack no `[C]` = leituras na API no intervalo; 0 perdas; lotes reenviados com o mesmo `lote_id` | P0 |
+| CT-41 | RF-12 | EN e corte de energia no nó de borda e no nó central | nó de borda: `boot` muda e o motivo sai no `[E]`. Nó central: lotes pendentes sobrevivem e chegam sem duplicar | P1 |
+| CT-42 | — | **cancelado** (DP-8): o produto não usa MQTT; o N1 fica como hipótese não testada da AP2 | — | — |
+| CT-43 | RF-11 | previsão em operação: o serviço lê cada leitura nova, prevê e guarda; ≥ 24 h | previsões geradas para ≥ 95 % das leituras; MAE em operação comparável ao do CT-27 | P0 |
+| CT-44 | RF-13 | com a previsão ativa, 10 saídas de faixa + 1 h estável | 10/10 notificadas; 0 notificações falsas; a previsão não muda a notificação de faixa | P1 |
+| CT-45 | RNF-13 | **coleta contínua** (6.5) | completude ≥ 95 % por dia; dias suficientes para treino, validação e teste | P0 |
+| CT-46 | — | (30/11) API em `https://` com `API_CA_CERT`; trocar por um certificado errado | o nó central recusa o servidor errado e mantém a fila | P2 |
+| CT-47 | RNF-15 | enlace LoRa no local, ≥ 1 h (ou a própria coleta), na distância real | perda = janelas com `ack=0` ÷ janelas; RSSI/SNR do `[R]` (p10, mediana). Fecha N3 | P1 |
+| CT-48 | RF-14 | **ensaio da apresentação** no modo de teste (20 s ou 60 s): leitura → API → painel → previsão → notificação de faixa | roteiro cronometrado sem falha; se o modelo usa entradas em tempo físico, o erro na taxa de teste é comparável ao de 600 s | P1 |
 
-### 6.5 Campanha 2 (o item de maior prazo)
+### 6.5 Coleta da AP3 (o item de maior prazo)
 
-Requisitos mínimos *propostos* para o conjunto poder treinar e validar:
+Com a DP-10 (previsão) e a DP-11 (600 s), o que importa é **tempo de série**: cada dia rende 144 leituras. Requisitos mínimos *propostos*:
 
-- **≥ 3 sessões** em **≥ 2 dias** diferentes, cada uma com ≥ 1 h sem evento e ≥ 3 desligamentos; **≥ 10 eventos no total** (para haver ao menos 2 sessões de treino, 1 de validação e 1 de teste). Ratificar com o docente.
-- **Canal de eventos**: tópico MQTT `…/eventos` (ou botão/serial no nó) publicado no instante do desligamento, com o mesmo relógio do `ts`; o gravador passa a assinar o tópico. Reduz o erro de rótulo de ≈1 min para segundos e atende RNF-14.
-- **Firmware unificado** (CT-39) já com fila e boot; período 5 s para estudo da janela, mais um trecho a 600 s com deep sleep para mostrar o que o produto veria.
-- **Diário e ficha** como na AP2 (Apêndice F), mais: horários de início/fim de cada sessão, posição do nó (distância do aparelho), **termômetro de referência** ao lado do DHT22 e RSSI contínuo (não só nas falhas).
-- **Qualidade**: `qualidade.py` passa a separar leituras sem grandezas e a contar `ts` nulo explicitamente (hoje não aparece na saída).
+- **Coleta contínua a 600 s** com o firmware de produção (patches aplicados), começando **já**: ≥ **5 dias** completos (≈ 720 leituras) para treino (3), validação (1) e teste (1). Com menos, usar *walk-forward* (CT-30) e declarar.
+- **Uso normal da sala**: o AC ligado e desligado como no dia a dia, sem roteiro. A variação é o que o modelo precisa aprender. Anotar as trocas do AC (`evento.py --local` ou pelo painel) só para explicar o erro.
+- **Backend e nó central ligados o tempo todo**; o `importar_api.py` roda uma vez por dia e o CSV é guardado (`dados/coleta_ap3/mensagens_api.csv`).
+- **Logs seriais**: o do nó central por pelo menos 1 dia (RSSI contínuo, CT-47); o do nó de borda quando houver computador ligado a ele.
+- **Termômetro de referência** ao lado do DHT22 em pelo menos uma sessão (CT-RNF04).
+- **Sessões curtas no modo de teste** (20 s ou 60 s) só para os testes de bancada (CT-03R, CT-05R, CT-40) e o ensaio da apresentação (CT-48), **em outro sensor ou em outro período**, para não misturar taxas na série de produção.
 
 ### 6.6 Rastreabilidade (modelo para o Cap. 2 da AP3)
 
 | Origem | Requisito | CT | Observação |
 |---|---|---|---|
-| AP1 | RF-01…RF-04, RNF-01…RNF-05 | CT-01R…CT-07R, CT-RNF04/05 | grupo A |
-| AP2 | RF-05…RF-08, RNF-06…RNF-08 | CT-08…CT-17 (herdados), CT-40/41/42/45 | grupo E |
-| AP3 | RF-09…RF-13, RNF-09…RNF-14 | CT-18…CT-46 | grupos B–E |
+| AP1 | RF-01, RF-02, RF-03 (revisto), RF-04 (revisto), RNF-01, RNF-02 (revisto), RNF-04, RNF-05 | CT-01R…CT-07R, CT-RNF04/05 | grupo A; a revisão sai da DP-14 |
+| AP2 | RF-05…RF-08, RNF-06…RNF-08 | CT-08…CT-17 (herdados), CT-40/41/45/47 | CT-42 cancelado (DP-8) |
+| AP3 | RF-09…RF-14, RNF-09, RNF-10, RNF-12, RNF-13, RNF-15 | CT-18…CT-48 | CT-23, CT-33, CT-34, CT-36 e CT-38 cancelados (DP-9) |
 
-### 6.7 Cronograma (hoje é 17/11; AP3 em 07/12)
+### 6.7 Cronograma (hoje é 25/11; AP3 em 07/12)
 
 | Data | Marco | Testes que destrava |
 |---|---|---|
-| 17–19/11 | decidir DP-9 a DP-13; implementar firmware unificado; **começar campanha 2** (o prazo longo) | CT-39, CT-40, CT-41, CT-45 (início) |
-| 18/11 | aula de quantização/poda/destilação | CT-35 |
-| já ocorreu: 16/11 (Lab 04) | recuperar a ficha (acerto × custo, int8 × float32, EON) e o `.zip` da biblioteca; se faltar, refazer antes do Lab 05 | CT-29 (modelo de referência), CT-35 |
-| 23/11 (Lab 05) | medir latência, RAM e consumo no ESP32 com a biblioteca do Lab 04 | CT-32…CT-36, CT-38 |
-| 25/11 | operação de modelos na borda (versões, OTA, deriva) | discussão de DP-9/CT-31 |
-| 30/11 | segurança e privacidade | CT-46 |
-| 24/11–03/12 | pipeline + modelo sobre a campanha 2; regressões do grupo A | CT-18…CT-31, CT-02R…CT-RNF05 |
-| 04–06/12 | congelar (`tag ap3-rc`), compilar o PDF, checklist de envio | — |
+| 25–26/11 | aplicar os patches, compilar e gravar os dois nós a **600 s**; subir o backend; **iniciar a coleta contínua** | CT-39, CT-45 (início), CT-01R |
+| 26–28/11 | bancada em outro sensor, no modo de teste: notificação, sensor desconectado, Wi-Fi fora, reinícios | CT-02R…CT-05R, CT-40, CT-41 |
+| 26–29/11 | código: `pares.py`, separação temporal, baselines de previsão e métricas de regressão; serviço de previsão no servidor | CT-21, CT-24, CT-25 |
+| até 29/11 | **Lab 04** (se ainda não feito); opcional, estimativa de borda no Edge Impulse | CT-35 |
+| 30/11 | aula de segurança | CT-46 |
+| 01/12 | medir a corrente do nó de borda; enlace LoRa no local | CT-07R, CT-47 |
+| 01–04/12 | treinar e avaliar com os dias coletados; previsão em operação | CT-26…CT-32, CT-43, CT-44 |
+| 04–05/12 | ensaio da apresentação no modo de teste | CT-48 |
+| 05–06/12 | congelar (`tag ap3-rc`), compilar o PDF, checklist de envio | — |
 
 ### 6.8 Esqueleto do relatório AP3 que sai deste plano
 
 | Cap. | Conteúdo | Vem de |
 |---|---|---|
-| 1 | acrescentar onde roda a inferência e por quê (cenário de referência) | DP-9 |
-| 2 | requisitos novos RF-09…RNF-14 e tabela de rastreabilidade | 6.3, 6.6 |
-| 3 | DP-9…DP-13 com alternativas, critério, evidência e consequência | seção 5 |
-| 4 | firmware unificado: fila, boot, modelo; commit da entrega | CT-39 |
-| 5 | **pipeline**: Ficha do Pipeline (13 respostas), tabela de janelas, rótulo evento×efeito, Nyquist | seção 4, CT-18…CT-24 |
-| 6 | **modelo**: baseline, protocolo de separação, matriz de confusão, MCC por classe, variações do Lab 04 | CT-25…CT-31 |
-| 7 | **implantação**: "Tabela 8" de vocês (flash, RAM, tempo, energia, rádio; medido × estimado × afirmado) e checklist de 6 perguntas da Aula 17 | CT-32…CT-38 |
-| 8 | testes (todos os CTs), incluindo falhas | 6.4 |
-| 9 | resultados: série da campanha 2 com lacunas; placar; discussão "o modelo cabe? vale o custo?" | CT-43, CT-45 |
-| 10 | limitações: sem copiar as da AP2; declarar o que a campanha 2 ainda não cobre | — |
-| Apêndices | B (energia com a nova linha), D (IA atualizada), E (checklist), F (campanha 2 + `eventos.csv`) | — |
+| 1 | arquitetura atual (nó de borda → LoRa → nó central → API → previsão e notificação) | DP-8, DP-9 |
+| 2 | requisitos revistos e novos; tabela de rastreabilidade | 6.3, 6.6 |
+| 3 | DP-8 revista e DP-9…DP-16, com alternativas, critério, evidência e consequência | seção 5 |
+| 4 | firmware do produto (os dois nós), filtro, log, taxa de produção × de teste, commit da entrega | CT-39 |
+| 5 | **pipeline**: Ficha do Pipeline, montagem dos pares, separação temporal, Nyquist a 600 s | seção 4, CT-18…CT-24 |
+| 6 | **modelo**: baselines, protocolo temporal, MAE/RMSE, previsto × real, variações | CT-25…CT-31 |
+| 7 | **implantação**: por que no servidor (cinco critérios + custo estimado no ESP32), serviço de previsão, custo medido no servidor | DP-9, CT-32, CT-35, CT-37 |
+| 8 | testes (todos os CTs), incluindo falhas e cancelados | 6.4 |
+| 9 | resultados: série da coleta, previsões em operação, "o modelo vale o custo?" | CT-43, CT-45 |
+| 10 | limitações: o que a coleta não cobre e o que mudou desde a AP2 (rádio, alarme, filtro, tarefa) | — |
+| Apêndices | B (energia a 600 s), D (IA), E (checklist), F (coleta + eventos) | — |
 
 ---
 
@@ -316,3 +381,4 @@ Requisitos mínimos *propostos* para o conjunto poder treinar e validar:
 - Não vi as instruções da AP3, o notebook da aula (dados de demonstração), nem a ficha preenchida do Lab 04; os valores do CT-22 e a seção 4 usam o que está nas aulas e nos seus dados.
 - Os itens `[A]` vieram de leitura delegada do PDF; as contas que refiz estão marcadas `[V]`. O `Relatorio-TermoLOG-AP2-rascunho.pdf` não foi comparado com a versão final.
 - Os limiares em itálico são propostas, não regras do curso.
+- O firmware do TermoLOG e os patches não foram rodados em placa por mim; ver `firmware/termolog-adaptacoes/LEIAME.md` para o que foi compilado.
