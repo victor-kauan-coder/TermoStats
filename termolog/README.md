@@ -230,18 +230,39 @@ Para testar a ingestão sem a placa, veja [backend/scripts/simulador/README.md](
 
 O firmware fica em `firmware/termolog/`, com um sketch para cada placa:
 
-- `no_borda/`: lê o DHT22 várias vezes em cada janela de envio e manda a média, com o ID do sensor, para o nó central por LoRa. Na sala com ar-condicionado, também emite por infravermelho os comandos do painel;
+- `no_borda/`: a cada janela de envio, lê o DHT22 com o filtro da AP1 (mediana de 5 amostras) e manda a mediana, com o ID do sensor, para o nó central por LoRa. Na sala com ar-condicionado, também emite por infravermelho os comandos do painel;
 - `no_central/`: recebe as leituras dos nós de borda, guarda na flash e, a cada ciclo, envia em lote para a API por HTTP(S). Entrega aos nós de borda os comandos de climatização que vêm na resposta da API.
 
 ### Parâmetros de tempo
 
 | Parâmetro | Onde | Padrão | O que faz |
 |---|---|---|---|
-| `JANELA_ENVIO_S` | `no_borda` | 60 | A cada janela o nó envia uma média ao nó central. É o intervalo das leituras que chegam ao backend. |
-| `LEITURAS_POR_JANELA` | `no_borda` | 5 | Leituras por janela, espaçadas por igual (60 s e 5 leituras: uma a cada 12 s, dormindo entre elas). Precisa sobrar pelo menos 2 s entre leituras, senão a compilação falha. |
+| `JANELA_ENVIO_S` | `no_borda` | 60 | A cada janela o nó acorda, lê o sensor com o filtro e envia uma leitura ao nó central. É o intervalo das leituras que chegam ao backend. Mínimo de 15 s, para caber a rajada de leituras e o envio. |
 | `CICLO_ENVIO_S` | `no_central` | 30 | A cada ciclo, o nó central envia à API os lotes pendentes e o lote atual. Acima de 60 s, o envio deixa de cumprir o heartbeat do contrato, e o painel passa a mostrar o gateway offline (sem contato há mais de 3 min). |
 
-Os três podem ser trocados no build, sem mexer no código: `build_flags = -D SENSOR_ID=1 -D JANELA_ENVIO_S=120` no `platformio.ini`, ou o mesmo `-D` no `compiler.cpp.extra_flags` do arduino-cli.
+Os dois podem ser trocados no build, sem mexer no código: `build_flags = -D SENSOR_ID=1 -D JANELA_ENVIO_S=120` no `platformio.ini`, ou o mesmo `-D` no `compiler.cpp.extra_flags` do arduino-cli.
+
+#### Filtro do nó de borda
+
+Em cada janela, o nó de borda acorda uma vez e faz uma rajada de 5 leituras do DHT22, com 2,1 s entre elas (≈ 8,4 s acordado só para isso). Leitura que falha ou fica fora da faixa física do sensor (−40 a 80 °C, 0 a 100 %) é descartada. Com 3 ou mais válidas, o nó tira a mediana, que descarta um pulso mal decodificado isolado, e a envia; com menos, a janela é falha e nada é enviado.
+
+A média exponencial (EMA, peso 0,30) que a AP1 aplicava entre os ciclos ficou de fora. Nos dados da campanha de 24/10 (1213 leituras a 5 s) não houve nenhum pico isolado acima de 0,3 °C, e o ruído entre leituras é de σ ≈ 0,03 °C (86 % das diferenças são 0). Já o atraso seria real: é a leitura enviada que o backend compara com a faixa da sala para abrir o alerta, e a EMA atrasaria esse alerta em 2 a 3 janelas.
+
+#### Log estruturado (para os testes)
+
+Além das mensagens em texto, as duas placas imprimem na serial linhas com pares `chave=valor`, sem espaço em volta do `=`, que scripts de análise leem direto:
+
+| Linha | Placa | Quando | Campos |
+|---|---|---|---|
+| `[C]` | nó de borda | uma por janela | `t_ms`, `boot`, `ciclo`, `seq` (só se enviou), `validas`, `t_c` e `u_pct` (a mediana enviada), `tentativas`, `ack`, `acordado_ms`, `amostras_t` e `amostras_u` (as 5 amostras da rajada, separadas por `;`, com `nan` nas inválidas) |
+| `[E]` | nó de borda | eventos | `evento=boot` (com `reset` e `despertar`, os códigos do ESP-IDF), `firmware` (com `commit`), `falha_dht` (com `n` janelas seguidas), `falha_dht_persistente` (ao chegar a `FALHAS_N`, padrão 3), `sem_ack`, `radio_reiniciado`, `comando_ir` e `comando_ir_falhou` |
+| `[R]` | nó central | um por pacote de leitura | `t_ms`, `sensor`, `seq`, `rssi`, `snr`, `repetida`, `guardada`, `sem_hora` |
+| `[E]` | nó central | no boot | `evento=firmware` (com `commit`) |
+
+- `boot` é um contador na NVS que sobe a cada reinício que não é o despertar do deep sleep (ligar, botão EN, falta de energia, watchdog).
+- O `t_ms` do nó de borda vem do relógio do sistema, que continua contando no deep sleep e só zera quando a placa liga a frio. Ele segue o oscilador interno do ESP32, que pode errar alguns por cento.
+- O nó de borda não sabe a hora do dia. Para ter a hora de cada linha, grave a serial com o horário do computador: `pio device monitor -f time | tee log.txt`.
+- O hash do código gravado entra no build: `-D COMMIT=\"8b1ad35\"` (sem ele, sai `desconhecido`).
 
 ### Fila do nó central
 
@@ -317,13 +338,13 @@ Como rodar a demonstração:
    ```
 
 4. Na edição da sala, no painel, escolha como sensor de climatização o sensor com o ID gravado no nó de borda (`SENSOR_ID=1` no `sensor_1`).
-5. Confira a serial (`pio device monitor`, de dentro da pasta da placa). As duas placas mostram `MODO DE DEMONSTRAÇÃO` ao ligar. O nó central mostra `Heartbeat confirmado pela API` a cada 2 s, e o nó de borda mostra `Média N enviada ao nó central` uma vez por minuto.
+5. Confira a serial (`pio device monitor`, de dentro da pasta da placa). As duas placas mostram `MODO DE DEMONSTRAÇÃO` ao ligar. O nó central mostra `Heartbeat confirmado pela API` a cada 2 s, e o nó de borda mostra `Leitura N enviada ao nó central` uma vez por minuto.
 6. Mande `ligar`, `ajustar` e `desligar` pelo painel, um de cada vez, esperando cada um aparecer como entregue.
 
 O que muda nesse modo:
 
 - **Nó central:** ciclo de 2 s, com contato com a API em todo ciclo (heartbeat sem esperar 60 s). O comando pendente sai para o nó de borda assim que chega, sem esperar uma leitura dele. Sem confirmação, sai de novo a cada 3 s, até 3 vezes. Depois disso, fica para o caminho normal, logo depois do ack da próxima leitura.
-- **Nó de borda:** não entra em deep sleep e deixa o rádio ouvindo o tempo todo. As leituras e as médias seguem os mesmos intervalos.
+- **Nó de borda:** não entra em deep sleep e deixa o rádio ouvindo o tempo todo. As janelas seguem o mesmo período, e entre as amostras da rajada o nó continua aplicando os comandos.
 - **As duas placas:** potência de transmissão LoRa de 2 dBm, que basta para placas na mesma sala.
 
 Assim, o comando do painel chega ao ar-condicionado em poucos segundos. **Não use na sala:** o nó de borda acordado gasta a bateria em horas, e o nó central passa a fazer um POST a cada 2 s, o que não é a premissa da arquitetura (Contrato de API, 1.2 e 1.3). Para voltar ao uso normal, grave de novo com `pio run -t upload`.

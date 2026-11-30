@@ -6,6 +6,7 @@
 #include <LoRa.h>
 #include <Preferences.h>
 #include <SPI.h>
+#include <sys/time.h>
 
 // ID do sensor gerado pelo backend no cadastro (POST /salas/{id}/sensores). Cada placa
 // é gravada com o ID do seu sensor, que vem do build e não do código: um ambiente por placa
@@ -59,6 +60,17 @@ const stdAc::fanspeed_t VENTILADOR_DO_AR = stdAc::fanspeed_t::AC_VENTILADOR;
 #define MODO_DEMONSTRACAO 0
 #endif
 
+// Log estruturado para os testes (linhas "[C]", "[E]" com pares chave=valor, lidas pelo
+// stats_log.py). COMMIT é o hash do código gravado na placa (-D COMMIT=\"8b1ad35\"), para o log
+// provar qual firmware rodou em cada ensaio. FALHAS_N é o número de janelas seguidas sem leitura
+// válida até o evento falha_dht_persistente.
+#ifndef COMMIT
+#define COMMIT "desconhecido"
+#endif
+#ifndef FALHAS_N
+#define FALHAS_N 3
+#endif
+
 // Faixa aceita no ajuste (Contrato de API, 1.3). "Ligar" manda a última temperatura ajustada,
 // porque o controle remoto do ar-condicionado sempre envia o estado completo.
 const uint8_t TEMPERATURA_MIN_C = 16;
@@ -86,29 +98,33 @@ const unsigned long LIMITE_TX_MS = 500;
 const unsigned long JANELA_ACK_MS = 1000;
 const int TENTATIVAS_ENVIO = 3;
 
-// Janela de envio: a cada janela o nó faz LEITURAS_POR_JANELA leituras espaçadas por igual,
-// dormindo entre elas, e envia a média ao nó central no fim. Com 60 s e 5 leituras, lê a cada
-// 12 s e envia uma média por minuto. A janela é o intervalo_leitura_s do contrato, porque é o
-// intervalo das leituras que chegam ao backend. Os dois valores podem vir do build, como o
-// SENSOR_ID (-D JANELA_ENVIO_S=120); a janela vale até o gateway repassar outra (US03).
+// Janela de envio: o nó acorda uma vez por janela, lê o sensor com o filtro da AP1 (abaixo) e
+// envia o valor filtrado ao nó central. A janela é o intervalo_leitura_s do contrato, porque é o
+// intervalo das leituras que chegam ao backend. Pode vir do build, como o SENSOR_ID
+// (-D JANELA_ENVIO_S=600); vale até o gateway repassar outra (US03).
 #ifndef JANELA_ENVIO_S
 #define JANELA_ENVIO_S 60
 #endif
-#ifndef LEITURAS_POR_JANELA
-#define LEITURAS_POR_JANELA 5
-#endif
 const uint32_t JANELA_PADRAO_S = JANELA_ENVIO_S;
-const uint32_t JANELA_MIN_S = 10;
+// A janela tem que caber a rajada de leituras (~8,4 s) e o envio com as tentativas de ack.
+const uint32_t JANELA_MIN_S = 15;
 const uint32_t JANELA_MAX_S = 24 * 60 * 60;
-
-// O DHT22 não entrega leituras novas com menos de 2 s entre elas.
-const uint32_t ESPACO_MIN_ENTRE_LEITURAS_MS = 2000;
-static_assert(LEITURAS_POR_JANELA >= 1 && LEITURAS_POR_JANELA <= 255,
-              "LEITURAS_POR_JANELA tem que ficar entre 1 e 255");
 static_assert(JANELA_ENVIO_S >= JANELA_MIN_S && JANELA_ENVIO_S <= JANELA_MAX_S,
               "JANELA_ENVIO_S fora dos limites");
-static_assert(JANELA_ENVIO_S * 1000 / LEITURAS_POR_JANELA >= ESPACO_MIN_ENTRE_LEITURAS_MS,
-              "Leituras demais para a janela: o DHT22 precisa de 2 s entre leituras");
+
+// Filtro da AP1 (só a mediana): em cada janela, uma rajada de N_AMOSTRAS leituras com
+// DHT_MIN_INTERVAL_MS entre elas. A mediana das válidas descarta um pulso mal decodificado
+// isolado; se menos da maioria for válida, a janela é falha (melhor não enviar do que inventar um
+// número). É a mediana que vai ao nó central.
+//
+// A média exponencial (EMA, alfa 0,30) da AP1 ficou de fora: nos dados da campanha da AP2 (1213
+// leituras a 5 s) não houve nenhum pico isolado acima de 0,3 °C, o ruído entre leituras é de
+// sigma ~0,03 °C (86 % das diferenças são 0), e a EMA atrasaria em 2 a 3 ciclos os alertas que o
+// servidor abre comparando a leitura recebida com a faixa da sala.
+const int N_AMOSTRAS = 5;                       // ímpar, para a mediana ficar bem definida
+const int MIN_AMOSTRAS_VALIDAS = N_AMOSTRAS / 2 + 1;
+const unsigned long DHT_MIN_INTERVAL_MS = 2100;  // o DHT22 não lê mais rápido que 2 s
+static_assert(N_AMOSTRAS % 2 == 1, "N_AMOSTRAS tem que ser ímpar");
 
 // O DHT22 precisa de ~2 s após ligar antes da primeira leitura válida.
 const unsigned long ESTABILIZACAO_DHT_MS = 2000;
@@ -123,16 +139,18 @@ RTC_DATA_ATTR uint32_t janelaEnvioS = 0;
 // energia não voltar à temperatura padrão.
 const char* NVS_CHAVE_TEMPERATURA = "ar_temp_c";
 
+// Contador de reinícios, na NVS: sobe a cada boot que não é o despertar do deep sleep (ligar,
+// botão EN, queda de energia, watchdog). A cópia na RTC evita ler a flash a cada janela.
+const char* NVS_CHAVE_BOOT = "boot";
+RTC_DATA_ATTR uint32_t boot = 0;
+// Janelas desde o último boot e janelas seguidas sem leitura válida.
+RTC_DATA_ATTR uint32_t ciclo = 0;
+RTC_DATA_ATTR uint32_t falhasSeguidas = 0;
+
 // Último comando aplicado. Se a confirmação dele se perder no rádio, o nó central o entrega de
 // novo, e o nó só confirma, sem emitir outra vez.
 RTC_DATA_ATTR uint32_t ultimoComandoAplicado = 0;
 
-// Leituras acumuladas na janela atual. Ficam na RTC para sobreviver ao deep sleep entre uma
-// leitura e outra; se a placa ligar a frio no meio da janela, ela recomeça do zero.
-RTC_DATA_ATTR float somaTemperatura = 0;
-RTC_DATA_ATTR float somaUmidade = 0;
-RTC_DATA_ATTR uint8_t leiturasFeitas = 0;   // inclui as que falharam
-RTC_DATA_ATTR uint8_t leiturasValidas = 0;  // entram na média
 
 // Número de sequência da leitura, guardado na RTC para sobreviver ao deep sleep. O nó
 // central usa para descartar a mesma leitura reenviada quando o ack se perde.
@@ -186,9 +204,18 @@ Preferences preferencias;
 IRac ar(PINO_IR);
 bool loraIniciado = false;
 
+// Tempo do log em ms. O relógio do sistema continua contando durante o deep sleep (só zera quando
+// a placa liga a frio), então dá o intervalo entre janelas, o que o millis() não dá. Ele segue o
+// oscilador interno do ESP32, que pode errar alguns por cento: a hora de referência dos ensaios
+// é a do computador que grava a serial (pio device monitor -f time).
+unsigned long long tempoMs() {
+  struct timeval agora;
+  gettimeofday(&agora, nullptr);
+  return agora.tv_sec * 1000ULL + agora.tv_usec / 1000;
+}
+
 bool janelaValida(uint32_t segundos) {
-  return segundos >= JANELA_MIN_S && segundos <= JANELA_MAX_S &&
-         segundos * 1000 / LEITURAS_POR_JANELA >= ESPACO_MIN_ENTRE_LEITURAS_MS;
+  return segundos >= JANELA_MIN_S && segundos <= JANELA_MAX_S;
 }
 
 void carregarJanela() {
@@ -252,9 +279,12 @@ bool transmitir(const void* dados, size_t tamanho) {
     if (millis() - inicio >= LIMITE_TX_MS) {
       // Modo 0x80 (sleep) aqui quer dizer que o rádio nem saiu do sleep: costuma ser alimentação
       // ou oscilador do módulo, não o firmware.
+      uint8_t modo = lerRegistroLora(0x01);
+      uint8_t irq = lerRegistroLora(REG_IRQ_FLAGS_LORA);
       Serial.printf("Rádio LoRa não terminou de transmitir (modo 0x%02X, IRQ 0x%02X): módulo "
                     "reiniciado\n",
-                    lerRegistroLora(0x01), lerRegistroLora(REG_IRQ_FLAGS_LORA));
+                    modo, irq);
+      Serial.printf("[E] t_ms=%llu evento=radio_reiniciado modo=%u irq=%u\n", tempoMs(), modo, irq);
       LoRa.end();
       loraIniciado = false;
       iniciarLora();
@@ -382,8 +412,12 @@ void confirmarComando(uint32_t comandoId) {
 bool aplicarComando(const PacoteComando& comando) {
   if (comando.comandoId == ultimoComandoAplicado) {
     Serial.printf("Comando %lu repetido: já aplicado, só confirma\n", comando.comandoId);
+    Serial.printf("[E] t_ms=%llu evento=comando_ir comando=%lu acao=%s repetido=1\n", tempoMs(),
+                  comando.comandoId, nomeDaAcao(comando.acao));
   } else if (emitir(comando)) {
     ultimoComandoAplicado = comando.comandoId;
+    Serial.printf("[E] t_ms=%llu evento=comando_ir comando=%lu acao=%s temp_c=%u repetido=0\n",
+                  tempoMs(), comando.comandoId, nomeDaAcao(comando.acao), comando.temperaturaC);
     if (comando.acao == ACAO_AJUSTAR) {
       Serial.printf("Comando %lu (ajustar para %u C) emitido por infravermelho\n",
                     comando.comandoId, comando.temperaturaC);
@@ -394,6 +428,8 @@ bool aplicarComando(const PacoteComando& comando) {
   } else {
     Serial.printf("Comando %lu (ação %u, %u C) não emitido: inválido ou protocolo sem suporte\n",
                   comando.comandoId, comando.acao, comando.temperaturaC);
+    Serial.printf("[E] t_ms=%llu evento=comando_ir_falhou comando=%lu acao=%u\n", tempoMs(),
+                  comando.comandoId, comando.acao);
     return false;
   }
   confirmarComando(comando.comandoId);
@@ -409,7 +445,8 @@ void receberComandos() {
   }
 }
 
-bool enviarLeitura(float temperatura, float umidade) {
+// Devolve em `tentativas` quantas transmissões foram feitas (1 a TENTATIVAS_ENVIO).
+bool enviarLeitura(float temperatura, float umidade, int& tentativas) {
   PacoteLeitura pacote = {
       PROTOCOLO_VERSAO,
       PACOTE_LEITURA,
@@ -420,68 +457,175 @@ bool enviarLeitura(float temperatura, float umidade) {
   };
 
   for (int tentativa = 1; tentativa <= TENTATIVAS_ENVIO; tentativa++) {
+    tentativas = tentativa;
     if (transmitir(&pacote, sizeof(pacote)) && esperarAck(pacote.sequencia)) {
       // Sem demora entre o ack e a escuta: o comando chega logo atrás do ack.
       receberComandos();
       return true;
     }
     Serial.printf("Sem ack do nó central (tentativa %d de %d)\n", tentativa, TENTATIVAS_ENVIO);
+    Serial.printf("[E] t_ms=%llu evento=sem_ack seq=%u tentativa=%d\n", tempoMs(),
+                  pacote.sequencia, tentativa);
     delay(random(50, 300));  // espera aleatória para não colidir de novo com outro nó
   }
   return false;
 }
 
-// Lê o sensor e soma na janela atual. Leitura com falha conta como feita, mas fica fora da
-// média, para a janela não se estender quando o sensor falha.
-void lerSensor() {
-  float temperatura = dht.readTemperature();
-  float umidade = dht.readHumidity();
-  leiturasFeitas++;
-
-  if (isnan(temperatura) || isnan(umidade) || fora_intervalo(temperatura, umidade)) {
-    Serial.printf("Leitura %u de %u: falha ao ler do sensor DHT22!\n", leiturasFeitas,
-                  LEITURAS_POR_JANELA);
-    return;
+void ordenar(float amostras[], int n) {
+  for (int i = 1; i < n; i++) {
+    float chave = amostras[i];
+    int j = i - 1;
+    while (j >= 0 && amostras[j] > chave) {
+      amostras[j + 1] = amostras[j];
+      j--;
+    }
+    amostras[j + 1] = chave;
   }
-  somaTemperatura += temperatura;
-  somaUmidade += umidade;
-  leiturasValidas++;
-  Serial.printf("Leitura %u de %u: %.1f C | %.1f %%\n", leiturasFeitas, LEITURAS_POR_JANELA,
-                temperatura, umidade);
 }
 
-// Fim da janela: envia a média das leituras válidas e zera a janela para a próxima.
-void fecharJanela() {
-  if (leiturasValidas == 0) {
-    Serial.println("Nenhuma leitura válida na janela; nada enviado.");
+float mediana(float amostras[], int n) {
+  ordenar(amostras, n);
+  if (n % 2 == 1) return amostras[n / 2];
+  return (amostras[n / 2 - 1] + amostras[n / 2]) / 2.0f;
+}
+
+// Espera entre as amostras da rajada. No modo de demonstração, aproveita a espera para aplicar
+// os comandos que o nó central mandar, em vez de deixar o rádio sem ninguém ouvindo.
+void esperarEntreAmostras(unsigned long ms) {
+#if MODO_DEMONSTRACAO
+  unsigned long inicio = millis();
+  while (millis() - inicio < ms) {
+    PacoteComando comando;
+    if (loraIniciado && temArCondicionado() && lerComando(comando)) aplicarComando(comando);
+  }
+#else
+  delay(ms);
+#endif
+}
+
+// Rajada de N_AMOSTRAS leituras (filtro da AP1). Devolve false se menos da maioria foi válida;
+// senão, a mediana das válidas. Leitura NaN ou fora da faixa física do DHT22 é inválida.
+// As amostras brutas da rajada vão em brutasT/brutasU, com NAN nas inválidas (para o log).
+bool lerComFiltro(float& temperatura, float& umidade, int& validas, float brutasT[],
+                  float brutasU[]) {
+  float amostrasTemperatura[N_AMOSTRAS];
+  float amostrasUmidade[N_AMOSTRAS];
+  validas = 0;
+  for (int i = 0; i < N_AMOSTRAS; i++) {
+    float t = dht.readTemperature();
+    float u = dht.readHumidity();
+    bool invalida = isnan(t) || isnan(u) || fora_intervalo(t, u);
+    brutasT[i] = invalida ? NAN : t;
+    brutasU[i] = invalida ? NAN : u;
+    if (invalida) {
+      Serial.printf("Amostra %d de %d: falha ao ler do sensor DHT22!\n", i + 1, N_AMOSTRAS);
+    } else {
+      amostrasTemperatura[validas] = t;
+      amostrasUmidade[validas] = u;
+      validas++;
+    }
+    if (i < N_AMOSTRAS - 1) esperarEntreAmostras(DHT_MIN_INTERVAL_MS);
+  }
+  if (validas < MIN_AMOSTRAS_VALIDAS) return false;
+  temperatura = mediana(amostrasTemperatura, validas);
+  umidade = mediana(amostrasUmidade, validas);
+  return true;
+}
+
+// As amostras da rajada num só valor do log: "24.1;24.1;24.2;nan;24.1", sem espaços.
+void formatarAmostras(const float valores[], char* saida, size_t tamanho) {
+  size_t usado = 0;
+  saida[0] = '\0';
+  for (int i = 0; i < N_AMOSTRAS && usado < tamanho; i++) {
+    const char* separador = i == 0 ? "" : ";";
+    int escritos = isnan(valores[i])
+                       ? snprintf(saida + usado, tamanho - usado, "%snan", separador)
+                       : snprintf(saida + usado, tamanho - usado, "%s%.1f", separador, valores[i]);
+    if (escritos < 0) break;
+    usado += escritos;
+  }
+}
+
+// Uma janela: lê com o filtro e envia a mediana ao nó central. Termina com a linha [C] do log,
+// que leva também as amostras brutas da rajada (a série sem filtro, para comparar com a mediana).
+void processarJanela() {
+  unsigned long inicioMs = millis();
+  ciclo++;
+  float temperatura, umidade;
+  int validas;
+  int tentativas = 0;
+  bool ack = false;
+
+  float brutasT[N_AMOSTRAS], brutasU[N_AMOSTRAS];
+  bool leu = lerComFiltro(temperatura, umidade, validas, brutasT, brutasU);
+  if (!leu) {
+    falhasSeguidas++;
+    Serial.printf("Só %d de %d amostras válidas (mínimo %d): janela sem leitura; nada enviado.\n",
+                  validas, N_AMOSTRAS, MIN_AMOSTRAS_VALIDAS);
+    Serial.printf("[E] t_ms=%llu evento=falha_dht n=%lu validas=%d\n", tempoMs(), falhasSeguidas,
+                  validas);
+    if (falhasSeguidas == FALHAS_N) {
+      Serial.printf("[E] t_ms=%llu evento=falha_dht_persistente n=%lu\n", tempoMs(),
+                    falhasSeguidas);
+    }
   } else {
-    float temperatura = somaTemperatura / leiturasValidas;
-    float umidade = somaUmidade / leiturasValidas;
-    Serial.printf("Média de %u leituras: %.1f C | %.1f %%\n", leiturasValidas, temperatura,
-                  umidade);
+    falhasSeguidas = 0;
+    Serial.printf("Mediana de %d amostras: %.1f C | %.1f %%\n", validas, temperatura, umidade);
     // No modo de demonstração o rádio já está ligado desde o setup().
     if (!loraIniciado && !iniciarLora()) {
       Serial.println("Falha ao iniciar o módulo LoRa!");
-    } else if (enviarLeitura(temperatura, umidade)) {
-      Serial.printf("Média %u enviada ao nó central (sensor %lu)\n", sequencia, ID_DO_SENSOR);
+    } else if ((ack = enviarLeitura(temperatura, umidade, tentativas))) {
+      Serial.printf("Leitura %u enviada ao nó central (sensor %lu)\n", sequencia, ID_DO_SENSOR);
     } else {
-      Serial.println("Média não confirmada pelo nó central.");
+      Serial.println("Leitura não confirmada pelo nó central.");
     }
   }
-  somaTemperatura = 0;
-  somaUmidade = 0;
-  leiturasFeitas = 0;
-  leiturasValidas = 0;
+
+  // Com deep sleep, o millis() conta desde o despertar: é o tempo acordado do ciclo inteiro. Na
+  // demonstração a placa não dorme, e o que vale é a duração desta janela.
+  unsigned long acordadoMs = MODO_DEMONSTRACAO ? millis() - inicioMs : millis();
+  char amostrasT[N_AMOSTRAS * 8 + 1], amostrasU[N_AMOSTRAS * 8 + 1];
+  formatarAmostras(brutasT, amostrasT, sizeof(amostrasT));
+  formatarAmostras(brutasU, amostrasU, sizeof(amostrasU));
+  if (leu) {
+    Serial.printf("[C] t_ms=%llu boot=%lu ciclo=%lu seq=%u validas=%d t_c=%.1f u_pct=%.1f "
+                  "tentativas=%d ack=%d acordado_ms=%lu amostras_t=%s amostras_u=%s\n",
+                  tempoMs(), boot, ciclo, sequencia, validas, temperatura, umidade, tentativas,
+                  ack ? 1 : 0, acordadoMs, amostrasT, amostrasU);
+  } else {
+    Serial.printf("[C] t_ms=%llu boot=%lu ciclo=%lu validas=%d tentativas=0 ack=0 acordado_ms=%lu "
+                  "amostras_t=%s amostras_u=%s\n",
+                  tempoMs(), boot, ciclo, validas, acordadoMs, amostrasT, amostrasU);
+  }
 }
 
-// Dorme até a próxima leitura da janela, descontando o tempo gasto acordado.
+// Conta o reinício na NVS (só quando não é o despertar do deep sleep) e registra no log o motivo
+// e o firmware gravado.
+void registrarBoot() {
+  esp_sleep_wakeup_cause_t despertar = esp_sleep_get_wakeup_cause();
+  if (despertar == ESP_SLEEP_WAKEUP_TIMER && boot != 0) return;
+  preferencias.begin(NVS_NAMESPACE, false);
+  boot = preferencias.getUInt(NVS_CHAVE_BOOT, 0) + 1;
+  preferencias.putUInt(NVS_CHAVE_BOOT, boot);
+  preferencias.end();
+  ciclo = 0;
+  falhasSeguidas = 0;
+  // reset e despertar são os números de esp_reset_reason_t e esp_sleep_wakeup_cause_t.
+  Serial.printf("[E] t_ms=%llu evento=boot boot=%lu reset=%d despertar=%d\n", tempoMs(), boot,
+                static_cast<int>(esp_reset_reason()), static_cast<int>(despertar));
+  Serial.printf("[E] t_ms=%llu evento=firmware commit=\"%s\" sensor=%lu janela_s=%lu "
+                "demonstracao=%d\n",
+                tempoMs(), COMMIT, ID_DO_SENSOR, janelaEnvioS, MODO_DEMONSTRACAO);
+}
+
+// Dorme até a próxima janela, descontando o tempo gasto acordado.
 void dormir() {
   // O módulo continua alimentado; em sleep consome ~0,2 µA. Só fala com ele se foi iniciado
-  // neste despertar: nas leituras do meio da janela o SPI nem foi ligado, e o rádio já está
+  // neste despertar: numa janela sem leitura válida o SPI nem foi ligado, e o rádio já está
   // em sleep desde o último envio.
   if (loraIniciado) LoRa.sleep();
   Serial.flush();  // garante que a serial terminou de enviar antes de desligar
-  uint64_t espaco = janelaEnvioS * 1000000ULL / LEITURAS_POR_JANELA;
+  uint64_t espaco = janelaEnvioS * 1000000ULL;
   uint64_t acordado = micros();
   uint64_t sono = acordado < espaco ? espaco - acordado : 0;
   esp_sleep_enable_timer_wakeup(sono);
@@ -491,6 +635,7 @@ void dormir() {
 void setup() {
   Serial.begin(115200);
   carregarJanela();
+  registrarBoot();
   dht.begin();
 
   // O DHT22 fica ligado no 3V3 durante o deep sleep; só precisa estabilizar quando a placa liga a frio.
@@ -510,25 +655,22 @@ void setup() {
   return;  // segue no loop()
 #endif
 
-  lerSensor();
-  if (leiturasFeitas >= LEITURAS_POR_JANELA) fecharJanela();
-
+  processarJanela();
   dormir();
 }
 
 #if MODO_DEMONSTRACAO
-// Só no modo de demonstração: as leituras seguem o mesmo espaçamento da janela, mas contadas
-// pelo millis(), e entre uma e outra o nó aplica qualquer comando que o nó central mandar.
-unsigned long ultimaLeituraMs = 0;
-bool leuAlguma = false;
+// Só no modo de demonstração: as janelas seguem o mesmo período, mas contadas pelo millis(), e
+// entre uma janela e outra (e entre as amostras da rajada) o nó aplica qualquer comando que o
+// nó central mandar.
+unsigned long ultimaJanelaMs = 0;
+bool processouAlguma = false;
 
 void loop() {
-  unsigned long espacoMs = janelaEnvioS * 1000UL / LEITURAS_POR_JANELA;
-  if (!leuAlguma || millis() - ultimaLeituraMs >= espacoMs) {
-    ultimaLeituraMs = millis();
-    leuAlguma = true;
-    lerSensor();
-    if (leiturasFeitas >= LEITURAS_POR_JANELA) fecharJanela();
+  if (!processouAlguma || millis() - ultimaJanelaMs >= janelaEnvioS * 1000UL) {
+    ultimaJanelaMs = millis();
+    processouAlguma = true;
+    processarJanela();
   }
   PacoteComando comando;
   if (loraIniciado && temArCondicionado() && lerComando(comando)) aplicarComando(comando);

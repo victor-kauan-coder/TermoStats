@@ -31,6 +31,11 @@
 #ifndef MODO_DEMONSTRACAO
 #define MODO_DEMONSTRACAO 0
 #endif
+// Hash do código gravado na placa, para o log dos ensaios (-D COMMIT=\"8b1ad35\").
+#ifndef COMMIT
+#define COMMIT "desconhecido"
+#endif
+
 static_assert(CICLO_ENVIO_S >= 10 || (MODO_DEMONSTRACAO && CICLO_ENVIO_S >= 1),
               "CICLO_ENVIO_S tem que ser de pelo menos 10 s (abaixo disso, só em demonstração)");
 
@@ -996,6 +1001,9 @@ void setup() {
   Serial.printf("Nó central ouvindo os nós de borda por LoRa. Ciclo de envio: %d s. "
                 "Lotes pendentes na flash: %u\n",
                 CICLO_ENVIO_S, listarPendentes().size());
+  Serial.printf("[E] t_ms=%lu evento=firmware commit=\"%s\" gateway=%d ciclo_s=%d "
+                "demonstracao=%d\n",
+                millis(), COMMIT, GATEWAY_ID, CICLO_ENVIO_S, MODO_DEMONSTRACAO);
   if (MODO_DEMONSTRACAO) {
     Serial.println("MODO DE DEMONSTRAÇÃO: contato com a API a cada ciclo e comandos entregues "
                    "na hora. Não usar na sala.");
@@ -1051,6 +1059,9 @@ void loop() {
     entregarComando(registro.sensorId);
     Serial.printf("Leitura repetida do sensor %lu (seq %u), já registrada\n", registro.sensorId,
                   pacote.sequencia);
+    Serial.printf("[R] t_ms=%lu sensor=%lu seq=%u rssi=%d snr=%.1f repetida=1 guardada=0 "
+                  "sem_hora=0\n",
+                  millis(), registro.sensorId, pacote.sequencia, rssi, snr);
     return;
   }
 
@@ -1076,6 +1087,11 @@ void loop() {
   Serial.printf("Leitura recebida | sensor %lu | seq %u | %.1f C | %.1f %% | RSSI %d dBm | SNR %.1f dB\n",
                 registro.sensorId, pacote.sequencia, registro.temperaturaDecimos / 10.0f,
                 registro.umidadeDecimos / 10.0f, rssi, snr);
+  // Linha do log estruturado: o RSSI e o SNR de cada pacote (eles não vão à API).
+  Serial.printf("[R] t_ms=%lu sensor=%lu seq=%u rssi=%d snr=%.1f repetida=0 guardada=%d "
+                "sem_hora=%d\n",
+                millis(), registro.sensorId, pacote.sequencia, rssi, snr, guardada ? 1 : 0,
+                semHora ? 1 : 0);
   if (!guardada) {
     Serial.println("  não foi gravada: sem ack, o nó de borda vai reenviar");
   } else if (semHora) {
