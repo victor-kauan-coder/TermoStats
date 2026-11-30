@@ -1,0 +1,9 @@
+# Dependências da previsão com o Chronos-Bolt (AP3, DP-17). Opcionais: sem elas a
+# API sobe e a previsão usa os baselines (PREVISAO_MODELO=persistencia ou tendencia).
+# O torch é instalado antes, só para CPU (ver o Dockerfile e o README):
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+# Versões conferidas em 30/11/2026 (Python 3.12, Windows): chronos-forecasting 2.3.2,
+# torch 2.15.0+cpu, transformers 5.24.1.
+chronos-forecasting==2.3.2
+transformers==5.24.1
+huggingface-hub==2.5.0

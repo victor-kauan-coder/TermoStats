@@ -31,6 +31,14 @@ ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
 ABERTO_EM = datetime(2026, 10, 16, 17, 30, tzinfo=UTC)
 
 
+@pytest.fixture(autouse=True)
+def sem_tarefa_de_previsao(monkeypatch):
+    """A tarefa de previsão (AP3) não sobe nos testes: um teste que roda o lifespan
+    (with TestClient(app)) a faria gravar no banco de DATABASE_URL, e não no
+    temporário do teste."""
+    monkeypatch.setenv("PREVISAO_LIGADA", "false")
+
+
 @pytest.fixture
 def alembic_config():
     return Config(str(ALEMBIC_INI))

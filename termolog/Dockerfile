@@ -6,6 +6,17 @@ COPY ./requirements.txt /code/requirements.txt
 
 RUN pip install --no-cache-dir --upgrade -r /code/requirements.txt
 
+# AP3 (DP-17): Chronos-Bolt para a previsão, com o torch só de CPU. Desligado por
+# padrão: com COM_CHRONOS=false a imagem fica igual à do TermoLOG e a previsão usa
+# os baselines (persistencia, tendencia). Ver "Previsão da temperatura" no README.
+ARG COM_CHRONOS=false
+COPY ./requirements-previsao.txt /code/requirements-previsao.txt
+RUN if [ "$COM_CHRONOS" = "true" ]; then \
+        pip install --no-cache-dir torch==2.15.0 \
+            --index-url https://download.pytorch.org/whl/cpu \
+        && pip install --no-cache-dir -r /code/requirements-previsao.txt; \
+    fi
+
 COPY ./backend /code/backend
 
 # Dois workers: cada um é um processo com o próprio GIL, então um PDF pesado num

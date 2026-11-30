@@ -6,6 +6,7 @@ from climatizacao.models import ComandoDeClimatizacao
 from gateways.models import Gateway
 from leituras.models import Leitura, Lote
 from notificacoes.models import CanalDoUsuario, EnvioDeNotificacao
+from previsoes.models import Previsao
 from salas.models import Sala
 from sensores.models import Sensor
 from usuarios.models import Usuario
@@ -19,6 +20,7 @@ __all__ = [
     "Gateway",
     "Leitura",
     "Lote",
+    "Previsao",
     "Sala",
     "Sensor",
     "SessaoDeLogin",

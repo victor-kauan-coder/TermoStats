@@ -1,4 +1,7 @@
 # TermoLOG
+
+> **Cópia dentro do TermoStats.** Esta pasta é o TermoLOG `8b1ad35` com as adaptações da AP3: o filtro e o log do firmware, e a previsão da temperatura no backend. A origem e a lista das mudanças estão em [ORIGEM.md](ORIGEM.md). O repositório original não é alterado.
+
 TermoLOG é uma solução digital para monitoramento e controle de ambientes críticos, com sensores e atuadores conectados, alertas automáticos e relatórios em tempo real.
 
 ## Stack
@@ -221,6 +224,52 @@ uv run pytest
 Cada teste cria um banco temporário (`termolog_test_*`) e o apaga no final, então os dados do banco de desenvolvimento não são alterados.
 
 No Windows com o Docker Desktop, troque `localhost` por `127.0.0.1` no `DATABASE_URL` (`postgresql://termolog:termolog@127.0.0.1:5433/termolog`). Com `localhost`, cada conexão espera cerca de 45 segundos pelo IPv6 antes de cair no IPv4, e a suíte, que abre várias conexões por teste, parece travada.
+
+### Previsão da temperatura (AP3)
+
+Esta cópia do TermoLOG (ver [ORIGEM.md](ORIGEM.md)) prevê a temperatura de cada sensor *h* minutos à frente, a partir das leituras anteriores do próprio sensor. É a decisão DP-17 do TermoStats: um **modelo pronto, sem treino**.
+
+**Modelos.** O modelo é escolhido por `PREVISAO_MODELO`:
+
+| Valor | O que faz |
+|---|---|
+| `persistencia` (padrão) | baseline: a temperatura daqui a *h* é a de agora |
+| `tendencia` | baseline: reta dos últimos 30 min, estendida até *h* |
+| `chronos-bolt-tiny`, `-mini`, `-small` ou `-base` | Chronos-Bolt (Amazon), usado sem treino |
+
+A previsão é **só informativa**: a notificação continua decidida pela faixa da sala.
+
+**Como a tarefa funciona.**
+1. Uma thread da API roda a cada `PREVISAO_INTERVALO_S` (padrão 60 s). Ela procura os sensores ativos cuja última leitura ainda não tem previsão. Só a última leitura de cada sensor ganha previsão, e cada sensor roda num *savepoint* próprio.
+2. Para cada um, monta a série das últimas `PREVISAO_CONTEXTO_H` horas (padrão 24 h) numa grade regular, prevê `PREVISAO_HORIZONTE_MIN` minutos à frente (padrão 30) e grava na tabela `previsoes`.
+3. O passo da grade é a mediana dos intervalos entre as leituras: 600 s em produção, 20 ou 60 s no modo de teste. Ele pode ser fixado em `PREVISAO_PASSO_S`.
+4. Lacuna fica como lacuna: nada é interpolado. Se as lacunas levarem o horizonte efetivo a mais de 25 % do pedido, o sensor fica sem previsão nessa rodada.
+5. Com dois workers, um lock do PostgreSQL deixa um só processo rodar cada rodada.
+6. `PREVISAO_LIGADA=false` desliga a tarefa.
+
+**Rotas** (Logado):
+- `GET /salas/{id}/previsao` devolve a última previsão de cada sensor ativo, com o intervalo p10–p90 e o `risco` de sair da faixa.
+- `GET /sensores/{id}/previsoes` devolve as previsões mais recentes com o previsto × o real, o erro e o MAE da persistência para comparar.
+
+O contrato está na wiki do TermoStats, página [Contrato-de-API-AP3](https://github.com/victor-kauan-coder/TermoStats/wiki/Contrato-de-API-AP3).
+
+**Chronos-Bolt no Docker.** O torch e o `chronos-forecasting` são opcionais. Para tê-los na imagem:
+
+```bash
+COM_CHRONOS=true docker compose build backend
+PREVISAO_MODELO=chronos-bolt-tiny docker compose up -d
+```
+
+Os pesos (cerca de 35 MB no `tiny`) são baixados do Hugging Face no primeiro uso e ficam no volume `huggingface`. Conferido em 30/11/2026: a imagem com `COM_CHRONOS=true` compila com Python 3.14.10, torch 2.15.0+cpu e chronos-forecasting 2.3.2, e tem 2,12 GB. Sem o Chronos, a imagem fica do tamanho da do TermoLOG.
+
+**Chronos-Bolt fora do Docker.** Use um Python 3.12 a 3.14:
+
+```bash
+pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-previsao.txt
+```
+
+**Testes da previsão.** Os testes (`tests/test_previsoes_*.py`) usam os baselines e não precisam do torch.
 
 ### Simulador de gateways
 

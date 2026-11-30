@@ -14,7 +14,11 @@ services:
       retries: 5
 
   backend:
-    build: .
+    build:
+      context: .
+      args:
+        # AP3: true instala o torch (CPU) e o Chronos-Bolt na imagem.
+        COM_CHRONOS: ${COM_CHRONOS:-false}
     ports:
       - "8000:8080"
     depends_on:
@@ -40,7 +44,20 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_POLLING: ${TELEGRAM_POLLING:-true}
+      # Previsão da temperatura (AP3). Ver "Previsão da temperatura" no README e a
+      # página Contrato-de-API-AP3 da wiki do TermoStats.
+      PREVISAO_LIGADA: ${PREVISAO_LIGADA:-true}
+      PREVISAO_MODELO: ${PREVISAO_MODELO:-persistencia}
+      PREVISAO_HORIZONTE_MIN: ${PREVISAO_HORIZONTE_MIN:-30}
+      PREVISAO_CONTEXTO_H: ${PREVISAO_CONTEXTO_H:-24}
+      PREVISAO_PASSO_S: ${PREVISAO_PASSO_S:-}
+      PREVISAO_MINIMO_LEITURAS: ${PREVISAO_MINIMO_LEITURAS:-3}
+      PREVISAO_INTERVALO_S: ${PREVISAO_INTERVALO_S:-60}
+    volumes:
+      # Pesos do Chronos-Bolt baixados do Hugging Face no primeiro uso.
+      - huggingface:/root/.cache/huggingface
     restart: unless-stopped
 
 volumes:
   postgres_data:
+  huggingface:

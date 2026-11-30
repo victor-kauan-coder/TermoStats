@@ -12,6 +12,8 @@ from gateways.router import router as gateways_router
 from leituras.router import router as leituras_router
 from notificacoes import telegram_bot
 from notificacoes.router import router as notificacoes_router
+from previsoes import tarefa as tarefa_de_previsao
+from previsoes.router import router as previsoes_router
 from relatorios.router import router as relatorios_router
 from salas.router import router as salas_router
 from sensores.router import router as sensores_router
@@ -22,6 +24,8 @@ async def lifespan(app: FastAPI):
     # Bot do Telegram (vínculo do chat por link): busca as mensagens em segundo plano.
     parar = threading.Event()
     telegram_bot.iniciar(parar)
+    # Previsão da temperatura (AP3): prevê a partir da última leitura de cada sensor.
+    tarefa_de_previsao.iniciar(parar)
     yield
     parar.set()
 
@@ -44,6 +48,7 @@ app.include_router(climatizacao_router)
 app.include_router(gateways_router)
 app.include_router(leituras_router)
 app.include_router(notificacoes_router)
+app.include_router(previsoes_router)
 app.include_router(relatorios_router)
 app.include_router(salas_router)
 app.include_router(sensores_router)
