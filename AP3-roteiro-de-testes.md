@@ -6,7 +6,8 @@ Documento de trabalho da equipe (não entra no relatório). Atualizado em 20/11/
 - **o TermoLOG fica intocado (DP-16).** O `8b1ad35` foi copiado para `termolog/` no TermoStats, com os patches já aplicados. Issues, PRs e contrato de API passam a ficar no TermoStats e na wiki dele;
 - **modelo pronto, sem treino (DP-17)**: o Chronos-Bolt, só com a temperatura;
 - **a previsão não afeta o controle do AC** (correção de 30/11, à tarde). O controle do AC pelo painel continua como no TermoLOG. O modelo usa só a temperatura. Os comandos registrados aparecem só como contexto descritivo, e o erro é analisado só nos trechos de variação rápida da própria série;
-- **passo da série inferido das leituras** (DP-10 revista).
+- **passo da série inferido das leituras** (DP-10 revista);
+- **DP-11 revista**: produção (tempo prático de aplicação) a 600 s. O teste é a **60 s**, o padrão do firmware, e é a taxa da **coleta** e da **apresentação**. O caso real a 600 s sai da mesma coleta por reamostragem. Coleta de *≥ 2 dias*, com o nó de borda no USB.
 
 Complementa `AP3-varredura-e-plano-de-testes.md` (que diz *o que* está pendente e *por quê*); este diz **como fazer, o que medir, como olhar o número e o que guardar**.
 
@@ -48,7 +49,8 @@ O backend copiado (`termolog/backend/`) tem as dependências e os testes dele (p
 
 ### 0.3 O que NÃO está pronto
 
-- **Coleta contínua a 600 s**: não tinha começado em 30/11, e é o caminho crítico. Cada dia rende 144 leituras; sem treino (DP-17), o plano pede *≥ 3 dias*: 1 de validação e 2 de teste.
+- **Coleta contínua a 60 s** (DP-11 revista): não tinha começado em 30/11, e é o caminho crítico. Cada dia rende 1440 leituras. Sem treino (DP-17), o plano pede *≥ 2 dias*: 1 de validação e 1 de teste.
+- **Reamostragem a 600 s** no `previsao/avaliar.py` (`--reamostrar-s 600`), para tirar o caso real da mesma coleta: **[FALTA CÓDIGO]**.
 - **Firmware testado em placa** (seção 3.1): os patches estão aplicados na cópia `termolog/`, mas falta compilar a partir dela, gravar os dois nós e conferir o filtro da DP-15 e o log estruturado.
 - **Previsão** (pronta em 30/11; ainda sem os nós reais): o módulo `termolog/backend/previsoes/` (CT-43) e o `previsao/avaliar.py`, que faz as origens (CT-21), a separação (CT-24), os baselines (CT-25), as métricas (CT-27) e o benchmarking (CT-29).
 - **Issue no TermoStats** (não no TermoLOG): o backend copiado avisar quando um sensor fica mudo (CT-05R).
@@ -111,7 +113,7 @@ Na AP2, o rótulo era o **estado** do cômodo (`ar_ligado`/`ar_desligado`). O `b
 | Item | Escolha inicial | Onde muda |
 |---|---|---|
 | Alvo | temperatura em *t* + *h* | — |
-| Horizonte *h* | ***30 min*** (3 passos a 600 s): dá tempo de agir antes de a sala sair da faixa | CT-22, CT-29 |
+| Horizonte *h* | ***30 min*** (3 passos a 600 s; 30 a 60 s): dá tempo de agir antes de a sala sair da faixa. A 20 s, usar *h* = 10 min (30 passos), porque 30 min dariam 90, acima dos 64 que o Chronos-Bolt recomenda `[A]` | CT-22, CT-29 |
 | Entrada | só a **série de temperatura** do sensor (univariada): o contexto das últimas *24 h* (`PREVISAO_CONTEXTO_H`), com as lacunas como ausentes, nunca interpoladas. Nem umidade nem comandos do AC entram (DP-17) | CT-22, CT-29 |
 | Passo | **inferido das leituras** (mediana dos intervalos; `PREVISAO_PASSO_S` força um valor), porque o `intervalo_leitura_s` vem nulo (US03 não feita); *h* e contexto em tempo físico (DP-11) | CT-48 |
 | Baselines | sem treino: **persistência** e **tendência linear dos últimos 30 min** | CT-25 |
@@ -135,16 +137,24 @@ Na AP2, o rótulo era o **estado** do cômodo (`ar_ligado`/`ar_desligado`). O `b
   - otimização e benchmarking são feitos de verdade (CT-29, CT-32).
 - **Fallback:** uma regressão linear treinada nos dias coletados, como comparação.
 
-### 1.2 DP-11 — taxas
+### 1.2 DP-11 — taxas (revista em 30/11)
 
-- **Produção: 600 s** (RF-01 da AP1). É nessa série que o modelo é avaliado (não há treino, DP-17). Consequência: a 600 s o modelo vê a **tendência lenta** (Nyquist de 20 min), não um degrau de poucos minutos. Declarar isso no Cap. 5.
-- **Teste: 20 s ou 60 s**, **só para a apresentação** e para os testes de bancada (CT-03R, CT-05R, CT-40, CT-48). É outra compilação do nó de borda (`-D JANELA_ENVIO_S=20` ou `60`; o mínimo é 15 s). Rodar em **outro sensor** cadastrado ou em outro período, para não misturar taxas na série de produção.
+- **Produção (tempo prático de aplicação): 600 s** (10 min, RF-01 da AP1), build `-D JANELA_ENVIO_S=600`.
+  - É o caso real que o relatório reporta.
+  - A 600 s o modelo vê a **tendência lenta** (Nyquist de 20 min), não um degrau de poucos minutos. Declarar isso no Cap. 5.
+  - Os números a 600 s saem da **mesma coleta a 60 s**, ficando com 1 leitura a cada 600 s: as outras são descartadas, nunca interpoladas. Para isso, o `previsao/avaliar.py` precisa de `--reamostrar-s 600` (**[FALTA CÓDIGO]**).
+- **Teste: 60 s**, o padrão do firmware (`JANELA_ENVIO_S = 60`, sem flag). É a taxa da **coleta da AP3** e da **apresentação** (CT-48). Nyquist de 2 min: a 60 s o degrau de ~6 min aparece.
+  - **20 s é possível** (`-D JANELA_ENVIO_S=20`; o mínimo é 15 s), mas com *h* = 30 min dá 90 passos, acima dos 64 que o Chronos-Bolt recomenda `[A]`. Se a apresentação usar 20 s, usar *h* = 10 min.
+- **Cuidados:**
+  - a 60 s o nó de borda fica acordado ≈ 9 s por minuto: **alimentar pelo USB** durante a coleta, não pela bateria;
+  - a autonomia do caso real (CT-07R) e o período real (CT-01R) se medem num build a 600 s, numa sessão própria fora da coleta;
+  - não misturar 60 s e 600 s no mesmo sensor durante a coleta.
 - **Modelo nas duas taxas:**
-  - o serviço infere o passo das leituras e converte *h* e o contexto, dados em tempo físico, em número de passos: a 600 s, 30 min são 3 passos; a 20 s, são 90;
-  - o contexto máximo do Chronos-Bolt é de 2048 passos `[A]`, ≈ 11 h a 20 s;
+  - o serviço infere o passo das leituras e converte *h* e o contexto, dados em tempo físico, em número de passos: a 600 s, 30 min são 3 passos; a 60 s, 30; a 20 s, 90;
+  - o contexto máximo do Chronos-Bolt é de 2048 passos `[A]`: 24 h a 60 s são 1440 passos, e cabem; a 20 s, só ≈ 11 h;
   - assim o mesmo modelo serve às duas taxas, e o CT-48 confere o erro.
 
-  Se não servir, a apresentação mostra a cadeia ao vivo no modo de teste e a previsão sobre a série de 600 s gravada.
+  Se não servir, a apresentação mostra a cadeia ao vivo a 60 s e a previsão sobre a série reamostrada a 600 s.
 
 ---
 
@@ -152,7 +162,11 @@ Na AP2, o rótulo era o **estado** do cômodo (`ar_ligado`/`ar_desligado`). O `b
 
 ### 2.1 Requisitos mínimos (propostos — ratificar com o docente)
 
-- **Coleta contínua a 600 s** com o firmware de produção (`termolog/firmware/termolog/`), começando **já** (cada dia rende 144 leituras). Sem treino (DP-17): *≥ 3 dias* completos, sendo 1 de validação e 2 de teste. Com 2 dias, 1 + 1, declarado. Cada dia a mais vira teste.
+- **Coleta contínua a 60 s** (DP-11 revista) com o firmware de `termolog/firmware/termolog/` no padrão, sem flag, começando **já**.
+  - Cada dia rende 1440 leituras; a série do caso real (600 s, 144/dia) sai dela por reamostragem.
+  - Sem treino (DP-17): *≥ 2 dias* completos, 1 de validação e 1 de teste. Com 1 dia só, declarar como limitação. Cada dia a mais vira teste.
+  - A taxa maior dá mais origens, mas a variedade de situações (manhã/tarde/noite, sala cheia/vazia) só vem com o tempo.
+- **Nó de borda no USB** durante a coleta: a 60 s ele fica acordado ≈ 9 s por minuto. **Uma taxa só** no sensor da coleta: nada de 600 s nele até o fim.
 - **Uso normal da sala**, sem roteiro. O AC é usado como no dia a dia, inclusive pelo painel. Os comandos do painel ficam registrados no backend sozinhos (`importar_api.py --sala` os exporta). O uso pelo controle remoto pode ir para o diário. Tudo isso é só contexto descritivo para o relatório.
 - **Backend copiado (`termolog/`, Docker) e nó central ligados o tempo todo**, com a previsão ativa (CT-43). O `importar_api.py` roda uma vez por dia, e o CSV é guardado.
 - **Completude ≥ 95 % por dia**, contando as leituras gravadas na API (RNF-13). Há fila no nó central e 3 tentativas com ack no LoRa; a perda que sobra é a do enlace, contada no `[C]` (`ack=0`) e no CT-47.
@@ -162,15 +176,15 @@ Na AP2, o rótulo era o **estado** do cômodo (`ar_ligado`/`ar_desligado`). O `b
 
 ### 2.2 Primeiro dia (fazer já)
 
-1. Compilar, a partir de `termolog/firmware/termolog/` (patches já aplicados, seção 3.1), o nó de borda a 600 s (padrão de produção: `-D JANELA_ENVIO_S=600`) e o nó central, e gravar os dois.
+1. Compilar, a partir de `termolog/firmware/termolog/` (patches já aplicados, seção 3.1), o nó de borda a **60 s** (o padrão, sem flag; a produção a 600 s fica para o CT-01R/CT-07R, em outro nó) e o nó central, e gravar os dois. Nó de borda no USB.
 2. Subir o backend copiado (`docker compose up` em `termolog/`, com a previsão configurada) e cadastrar sala, sensor e gateway. Conferir no painel a primeira leitura.
 3. Por 1 h, gravar a serial dos dois nós (`pio device monitor -f time | tee logs/borda_D1.txt`, idem `central_D1.txt`). Conferir:
    - `[E] evento=boot` e `[E] evento=firmware`;
-   - um `[C]` a cada 600 s com `ack=1`;
+   - um `[C]` por minuto com `ack=1`;
    - um `[R]` por pacote no nó central.
-4. Depois de 24 h: `python3 integracao/importar_api.py --api URL --email EMAIL --sensor ID --inicio "…" --fim "…" --sala SALA --janela 600 dados/coleta_ap3` e passar o pipeline (2.4).
+4. Depois de 24 h: `python3 integracao/importar_api.py --api URL --email EMAIL --sensor ID --inicio "…" --fim "…" --sala SALA dados/coleta_ap3` e passar o pipeline (2.4).
 
-**Passa se:** ≈ 144 leituras em 24 h, `limpar.py` com 0 ilegíveis e `sincronizar.py --periodo 600` com completude ≥ 95 %.
+**Passa se:** ≈ 1440 leituras em 24 h, `limpar.py` com 0 ilegíveis e `sincronizar.py --periodo 60` com completude ≥ 95 %.
 
 ### 2.3 Estrutura de pastas
 
@@ -187,16 +201,17 @@ dados/teste_bancada/        sessões no modo de teste (20 s/60 s), separadas da 
 Regras:
 - A fonte da verdade das leituras é o **banco da API**. Os CSV diários se sobrepõem sem problema: o `limpar.py` tira a duplicata por `(id, ts)`.
 - Nunca editar o `mensagens*.csv`. Os comandos do AC dados pelo painel vêm do backend (`--sala`). O uso pelo controle remoto, se lembrado, vai para o `diario.md` ou para um `eventos_manual.csv` (`evento.py --local`, com observação), só como contexto descritivo.
-- `--janela 600` dá o `erro_s` = janela + ciclo dos eventos do AC na produção. O padrão do script é 60.
+- O `--janela` padrão do script (60 s) já é o da coleta: dá o `erro_s` = janela + ciclo dos eventos do AC. Numa série a 600 s, use `--janela 600`.
 - Guardar os logs seriais **brutos**: eles são o segundo caminho de contagem (`[C]` com `ack=1` × leituras na API).
 
 ### 2.4 Rodar o pipeline (sempre nesta ordem)
 
 ```bash
 mkdir -p dados/coleta_ap3/saida
-python3 integracao/importar_api.py --api URL --email EMAIL --sensor ID --inicio "…" --fim "…" --sala SALA --janela 600 dados/coleta_ap3
+python3 integracao/importar_api.py --api URL --email EMAIL --sensor ID --inicio "…" --fim "…" --sala SALA dados/coleta_ap3
 python3 pipeline/limpar.py      dados/coleta_ap3 | tee dados/coleta_ap3/saida/limpeza.txt
-python3 pipeline/sincronizar.py dados/coleta_ap3 --periodo 600 | tee dados/coleta_ap3/saida/grade.txt
+python3 pipeline/sincronizar.py dados/coleta_ap3 --periodo 60 | tee dados/coleta_ap3/saida/grade.txt
+# série reamostrada a 600 s (caso real): --periodo 600 sobre a saída do --reamostrar-s 600 [FALTA CÓDIGO]
 python3 pipeline/stats_log.py   dados/coleta_ap3/logs/central_D1.txt --linha "[R]" --chave rssi --chave snr | tee dados/coleta_ap3/saida/radio.txt
 # previsão (seções 4.B/4.C): origens, baselines, Chronos-Bolt, métricas e tempo
 # escolher a data do corte validação/teste antes de olhar o teste (CT-26)
@@ -218,7 +233,7 @@ O `janelar.py`, o `vazamento.py`, o `baseline.py` e o `metricas.py` atuais são 
 | | descartes por motivo | cada motivo contado | `fora_da_faixa` > 0: leitura absurda chegou à API |
 | | duplicadas | com CSV diários sobrepostos, > 0 é normal | — |
 | `sincronizar.py` | completude **útil** por dia | a que vale | < 95 % (RNF-13) |
-| | maior lacuna | a 600 s, uma lacuna de 1 leitura já tira 10 min da série | > 1200 s: conferir `ack=0` no `[C]`, a fila e a energia do nó central |
+| | maior lacuna | a 60 s, uma lacuna de 1 leitura tira 1 min da série (a 600 s, 10 min) | > *10 min* seguidos: conferir `ack=0` no `[C]`, a fila e a energia do nó central |
 | | `interpolados 0` | prova de que nada foi inventado | qualquer outro valor é bug |
 | `stats_log.py` `[R]` | RSSI e SNR | contínuo, um por pacote; p10 e mediana entram no CT-47 | RSSI p10 perto da sensibilidade do SF7: risco de perda |
 
@@ -259,7 +274,7 @@ Não há modelo no ESP32 (DP-9): o log `[M]` da seção 3.2 não é mais necess�
 
 **Riscos e pontos em aberto:**
 - **Energia da rajada:** ~9 s acordado por ciclo, ou 1,6 % do tempo a 600 s. O CT-07R confirma com corrente medida.
-- **Modo de teste a 20 s** gasta ~45 % do tempo acordado: usar fonte USB, não bateria.
+- **A 60 s (coleta e apresentação)**, ~15 % do tempo acordado; **a 20 s**, ~45 %. Em ambos, usar fonte USB, não bateria.
 - **Sem fila no nó de borda:** depois de 3 tentativas sem ack, a leitura se perde. Isso é contado no `[C]` (`ack=0`) e entra no CT-47.
 
 ### 3.2 Contrato de log serial
@@ -322,17 +337,17 @@ Com a DP-14 (sem alarme local), RF-03, RNF-02 e RF-04 foram revistos: o "alarme"
 - Guardar: log e hash.
 
 **CT-01R · RF-01 · P1 · período real**
-- Fazer: ≥ 25 ciclos no período do produto (DP-11), com deep sleep real.
+- Fazer: ≥ 25 ciclos a **600 s** (≈ 4,2 h), com deep sleep real, numa **sessão própria** com o build de produção (`-D JANELA_ENVIO_S=600`), fora da coleta (que é a 60 s, DP-11 revista).
 - Olhar: `python3 pipeline/stats_log.py log.txt --linha "[C]" --intervalos <coluna de hora> --esperado <período em ms> --tolerancia 0.10` sobre a hora do PC, ou os intervalos entre as `data_hora` da API. **Maior sequência consecutiva** dentro de ± 10 %. N linhas dão N−1 intervalos (I5).
 - Passa se: ≥ 20 intervalos consecutivos dentro da faixa.
 
 **CT-07R · RNF-01, RNF-12 · P0 · autonomia do nó de borda**
-- Fazer: medidor **na linha da bateria** do nó de borda, ≥ 3 ciclos completos, anotando corrente e duração de cada fase:
+- Fazer: num build a **600 s** (fora da coleta), medidor **na linha da bateria** do nó de borda, ≥ 3 ciclos completos, anotando corrente e duração de cada fase. Se não der para medir a 600 s, calcular a partir do tempo acordado medido (`acordado_ms` do `[C]`):
   - sono;
   - rajada (5 amostras, ~8,4 s);
   - rádio (TX + espera do ack + comandos).
   **Não** usar o medidor USB em 5 V (E3). O nó central fica na tomada e não entra.
-- Olhar: `I_média = Σ(I_i · Δt_i) / Σ Δt_i`; `mAh/dia = I_média[mA] · 24`; `autonomia[dias] = C_nominal[mAh] · 0,8 / mAh_dia`, no período do produto. Uma linha por fase, cada uma com procedência. Repetir a conta para 60 s e 600 s: é o número que decide a DP-11.
+- Olhar: `I_média = Σ(I_i · Δt_i) / Σ Δt_i`; `mAh/dia = I_média[mA] · 24`; `autonomia[dias] = C_nominal[mAh] · 0,8 / mAh_dia`, no período do produto. Uma linha por fase, cada uma com procedência. Repetir a conta para 60 s e 600 s: mostra por que a produção é a 600 s e a coleta a 60 s vai no USB.
 - Passa se: ≥ *30 d* no período escolhido, ou declarar o déficit com a conta.
 - Guardar: planilha e foto do arranjo.
 
@@ -353,7 +368,7 @@ Com a DP-14 (sem alarme local), RF-03, RNF-02 e RF-04 foram revistos: o "alarme"
 |---|---|---|---|
 | **CT-18** | `limpar.py PASTA` (bloco CT-18) | contagens iguais às do `qualidade.py`; 0 ilegíveis | P0 |
 | **CT-19** | `limpar.py PASTA` (bloco CT-19) | cada descarte contado e com motivo; saída em `saida/descartes.csv`. Na AP2: 1213 | P0 |
-| **CT-20** | `sincronizar.py PASTA --periodo 600` | completude por dia; **0 interpolados**. Na AP2 (5 s): 138 lacunas / 4387 s / 63,1 % | P0 |
+| **CT-20** | `sincronizar.py PASTA --periodo 60` na coleta; `--periodo 600` na série reamostrada | completude por dia; **0 interpolados**. Na AP2 (5 s): 138 lacunas / 4387 s / 63,1 % | P0 |
 | **CT-21** | (alterado, DP-17) `previsao/avaliar.py` monta as **origens de previsão** | uma origem por leitura: contexto (série de temperatura das últimas *24 h*, lacunas como ausentes) → temperatura em *t* + *h*; origem só com alvo medido e contexto ≥ *80 %* completo; contagem por dia; sha256 reprodutível | P0 |
 | **CT-22** | `previsao/avaliar.py` com contexto *6/12/24 h* × *h* 10/30/60 min, **na validação** | tabela de origens válidas (e erro) por combinação | P1 |
 | **CT-23** | **cancelado** (DP-9): a paridade nó × Python era para a inferência no ESP32 | — | — |
@@ -386,22 +401,22 @@ A previsão roda no servidor. A "Tabela 8" da AP3 mostra **por que** não roda n
 | **CT-32** | medir o serviço de previsão, por variante do Chronos-Bolt: `time.perf_counter()` em ≥ 100 previsões e memória do processo | mediana, p95, máx.; MB | tempo ≪ 600 s | P1 |
 | **CT-33, CT-34, CT-36, CT-38** | **cancelados** (DP-9): RAM, tempo, energia e heap da inferência **no ESP32** | — | — | — |
 | **CT-35** | (alterado, DP-17) opcional: conta de parâmetros × bytes por parâmetro (float32 e int8) de cada variante do Chronos-Bolt contra a flash (4 MB) e a RAM (520 kB) do ESP32. O Edge Impulse não se aplica a um modelo pronto desse tipo | tabela "caberia? quanto custaria?" | número que sustenta a DP-9 | P2 |
-| **CT-37** | rádio: 12 B por leitura × 144 leituras/dia no LoRa; comparar com mandar só a previsão | tabela | mostra que inferir na borda não economizaria rádio | P1 |
+| **CT-37** | rádio: 12 B por leitura × 144 leituras/dia a 600 s e × 1440 a 60 s no LoRa; comparar com mandar só a previsão | tabela | mostra que inferir na borda não economizaria rádio | P1 |
 
 ### 4.E Integração e campo
 
 | ID | Como fazer | Como olhar | Critério | Pri. |
 |---|---|---|---|---|
-| **CT-39** | **[PLACA]** os dois nós com o commit da entrega, ≥ 24 h a 600 s (parte da coleta) | `stats_log.py borda.txt --reinicios boot`; leituras chegando à API | 0 reinícios espúrios | P0 |
+| **CT-39** | **[PLACA]** os dois nós com o commit da entrega, ≥ 24 h sem reinício (pode ser a própria coleta a 60 s) | `stats_log.py borda.txt --reinicios boot`; leituras chegando à API | 0 reinícios espúrios | P0 |
 | **CT-40** | **[PLACA]** modo de teste: desligar o Wi-Fi do nó central por 2 min | `[C]` com `ack=1` no intervalo × leituras na API (`importar_api.py --inicio --fim`); lotes reenviados com o mesmo `lote_id` | 0 leituras perdidas | P0 |
 | **CT-41** | **[PLACA]** EN e corte de energia, primeiro no nó de borda e depois no nó central | borda: `boot` muda e `[E] evento=boot` traz o motivo. Central: os lotes pendentes sobrevivem e chegam sem duplicar | os dois | P1 |
 | **CT-42** | **cancelado** (DP-8): o produto não usa MQTT; o N1 fica como hipótese não testada da AP2 | — | — | — |
 | **CT-43** | previsão em operação no backend copiado (módulo `previsoes`): a thread prevê a partir da última leitura de cada sensor e grava na tabela `previsoes` por ≥ 24 h; previsto × real em `GET /sensores/{id}/previsoes` | previsões por leitura; MAE em operação × MAE do CT-27 | ≥ 95 % das leituras com previsão; erro comparável | P0 |
 | **CT-44** | **[PLACA]** com a previsão ativa, 10 saídas de faixa e depois 1 h estável | notificações recebidas × saídas | 10/10 e 0 falsas; a previsão não muda a notificação | P1 |
-| **CT-45** | **[PLACA]** coleta contínua (seção 2) | `sincronizar.py --periodo 600`: completude por dia | ≥ 95 %; dias suficientes para validação + teste (*≥ 3*) | P0 |
+| **CT-45** | **[PLACA]** coleta contínua (seção 2) | `sincronizar.py --periodo 60`: completude por dia | ≥ 95 %; dias suficientes para validação + teste (*≥ 2*) | P0 |
 | **CT-46** | opcional (30/11): API em `https://` com `API_CA_CERT`; trocar por um certificado errado | o nó central recusa a conexão e mantém a fila | recusa + fila intacta | P2 |
 | **CT-47** | **[PLACA]** enlace LoRa no local (pode ser a própria coleta) | perda = janelas com `ack=0` ÷ janelas; `stats_log.py central.txt --linha "[R]" --chave rssi --chave snr` | perda ≤ *1 %*; RSSI/SNR declarados | P1 |
-| **CT-48** | **[PLACA]** ensaio da apresentação no modo de teste (20 s ou 60 s): leitura → API → painel → previsão (`GET /salas/{id}/previsao`) → notificação de faixa | roteiro cronometrado; erro da previsão na taxa de teste × a 600 s (passo inferido) | sem falha; erro comparável (ou declarar o plano B da DP-11) | P1 |
+| **CT-48** | **[PLACA]** ensaio da apresentação no modo de teste (60 s; 20 s só com *h* = 10 min): leitura → API → painel → previsão (`GET /salas/{id}/previsao`) → notificação de faixa | roteiro cronometrado; erro da previsão na taxa de teste × a 600 s (passo inferido) | sem falha; erro comparável (ou declarar o plano B da DP-11) | P1 |
 
 Fecham-se junto:
 - **N8**: o servidor derrubava o lote com vários desvios (HTTP 500). Repetir o CT-16 com a `ponte_api.py` contra o backend copiado em `termolog/`.
@@ -449,7 +464,7 @@ Não bloqueiam a coleta, mas entram no relatório da AP3:
 | Pendência | O que fazer |
 |---|---|
 | **I3 / DP-9** | redigir a DP-9 (previsão no servidor, pelos cinco critérios) e reescrever a DP-5 (trata do dado agregado, não do alarme) |
-| **DP-8 revista, DP-10…DP-17** | redigir no formato do Cap. 3 (varredura, seção 5.1): rádio LoRa, previsão de série temporal (DP-10 revista: passo inferido), taxas 600 s / teste, base do firmware, sem alarme local, filtro sem EMA, **cópia do TermoLOG em `termolog/`** (DP-16, 30/11) e **modelo pronto sem treino** (DP-17, 30/11, com o risco do item "treinamento") |
+| **DP-8 revista, DP-10…DP-17** | redigir no formato do Cap. 3 (varredura, seção 5.1): rádio LoRa, previsão de série temporal (DP-10 revista: passo inferido), taxas (DP-11 revista: produção 600 s, teste e coleta 60 s), base do firmware, sem alarme local, filtro sem EMA, **cópia do TermoLOG em `termolog/`** (DP-16, 30/11) e **modelo pronto sem treino** (DP-17, 30/11, com o risco do item "treinamento") |
 | **Wiki do TermoStats** | `Contrato-de-API-AP3` (rotas novas em relação ao contrato do TermoLOG, etapa por etapa), `Modelo-de-Previsao`, `Origem-do-TermoLOG`. O relatório cita a wiki; a wiki do TermoLOG não é tocada |
 | **O que a AP3 exige** | conferir o relatório contra o quadro do topo da varredura: pipeline completo, treinamento (risco), otimização, implantação, benchmarking, apresentação pública e a rubrica 30/25/25/20 |
 | **F1 / F2** | separar L1 (AP1), L2 (campanha da AP2: Wi-Fi/MQTT) e o produto da AP3 (LoRa); todo número de comunicação da AP2 é do L2. O relatório diz o que mudou e por quê (alarme e EMA saíram, rádio virou LoRa) |
@@ -466,13 +481,13 @@ Não bloqueiam a coleta, mas entram no relatório da AP3:
 
 ## 6. Cronograma e quem precisa do quê
 
-AP3 em **07/12**. Revisto em **30/11**. A **coleta contínua a 600 s** ainda não tinha começado e é o caminho crítico: cada dia que ela atrasa é um dia a menos de teste.
+AP3 em **07/12**. Revisto em **30/11**. A **coleta contínua** (a 60 s, DP-11 revista) ainda não tinha começado e é o caminho crítico: cada dia que ela atrasa é um dia a menos de teste.
 
 | Quando | O que | Precisa de |
 |---|---|---|
 | 30/11 | cópia do TermoLOG em `termolog/` com os patches (feito, sem commit); módulo `previsoes` no backend copiado; `previsao/avaliar.py`; wiki do TermoStats; aula de segurança → CT-46 | só computador |
-| 30/11–01/12 | compilar a partir de `termolog/firmware/termolog/`, gravar os dois nós a 600 s, subir o backend copiado com a previsão ativa e **iniciar a coleta** (2.2) | placas, backend |
-| 01/12 | corrente do nó de borda (CT-07R) e enlace LoRa no local (CT-47) | medidor |
+| 30/11–01/12 | compilar a partir de `termolog/firmware/termolog/`, gravar os dois nós (borda a **60 s**, no USB), subir o backend copiado com a previsão ativa e **iniciar a coleta** (2.2) | placas, backend, fonte USB |
+| 01/12 | em **outro** nó de borda, build a **600 s**: período real (CT-01R, ≈ 4,2 h) e corrente (CT-07R); enlace LoRa no local (CT-47) | placa extra, medidor |
 | 01–03/12 | bancada em **outro sensor**, no modo de teste: CT-02R…CT-05R, CT-40, CT-41 | placa extra, fonte USB |
 | 02/12 | (reposição) **perguntar ao docente** sobre "treinamento" com modelo pronto (DP-17) | — |
 | 02–03/12 | fechar o dia de **validação**: escolher variante, contexto e *h* (CT-22, CT-26, CT-29) | computador |
