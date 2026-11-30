@@ -1,4 +1,52 @@
-# TermoStats · entrega da AP2 (equipe 01): nó MQTT e conjunto de dados
+# TermoStats · equipe 01
+
+## AP3 (em andamento, entrega em 07/12/2026): previsão da temperatura
+
+Na AP3, o servidor do produto **prevê a temperatura de cada sala 30 minutos à frente** a partir das leituras anteriores. O modelo é pronto e usado sem treino: o Chronos-Bolt, comparado com a persistência e a tendência (DP-17). Os planos estão nos `AP3-*.md`, e a documentação está na [wiki](https://github.com/victor-kauan-coder/TermoStats/wiki).
+
+| Pasta | O que tem |
+|---|---|
+| `termolog/` | cópia do TermoLOG `8b1ad35` (backend, frontend, firmware) com as adaptações da AP3; ver [termolog/ORIGEM.md](termolog/ORIGEM.md). O repositório do TermoLOG não é alterado |
+| `termolog/backend/previsoes/` | previsão no servidor: tarefa de fundo, tabela `previsoes`, rotas `GET /salas/{id}/previsao` e `GET /sensores/{id}/previsoes` |
+| `previsao/` | `avaliar.py`: avaliação offline (origem rolante, validação e teste no tempo, MAE/RMSE/erro máximo contra os baselines) |
+| `integracao/importar_api.py` | traz as leituras da API para o formato do gravador |
+| `pipeline/` | limpeza e sincronização (`limpar.py`, `sincronizar.py`) |
+| `firmware/termolog-adaptacoes/` | patches do firmware, já aplicados em `termolog/`; ficam como registro |
+
+**Rodar o servidor** (Docker Desktop):
+
+```bash
+cd termolog
+cp .env.example .env
+docker compose up -d --build
+```
+
+Para usar o Chronos-Bolt, compile com `COM_CHRONOS=true` e defina `PREVISAO_MODELO=chronos-bolt-tiny`. Os detalhes estão no `termolog/README.md`, seção "Previsão da temperatura (AP3)".
+
+**Avaliar a previsão sobre uma coleta:**
+
+```bash
+python integracao/importar_api.py --api http://localhost:8000 --email EMAIL --sensor ID \
+    --inicio "AAAA-MM-DD HH:MM:SS" --fim "AAAA-MM-DD HH:MM:SS" dados/coleta
+python pipeline/limpar.py dados/coleta
+python previsao/avaliar.py dados/coleta/saida/leituras.csv --validacao-ate "AAAA-MM-DD HH:MM"
+```
+
+O Chronos no `avaliar.py` precisa do `previsao/requirements.txt` (torch só de CPU, Python 3.12 a 3.14). Os baselines usam só a biblioteca padrão.
+
+**Testes:**
+
+```bash
+python -m unittest discover -s pipeline -p "test_*.py"
+python -m unittest discover -s integracao -p "test_*.py"
+python -m unittest discover -s previsao -p "test_*.py"
+```
+
+Para o backend, use `cd termolog/backend && uv run pytest`, com `DATABASE_URL` apontando para um PostgreSQL (ver o `termolog/README.md`).
+
+---
+
+# Entrega da AP2: nó MQTT e conjunto de dados
 
 Commit da entrega: o marcado com a tag `ap2` na branch `entrega-ap2` (`git checkout ap2`).
 Ele parte do commit `7b4482e` da branch `lab3`, o que rodou nos testes de falha e na

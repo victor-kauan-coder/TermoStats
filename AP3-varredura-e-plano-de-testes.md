@@ -11,9 +11,53 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 4. **Base do firmware:** o firmware do produto TermoLOG (`ES2-UFPI/TermoLOG`, `main` em `8b1ad35`), com as adaptações da AP3. O "firmware unificado" AP1 + Lab 03 foi abandonado. Detalhes em `AP3-firmware-ES2-x-roteiro.md`.
 5. **Tarefa (DP-10): previsão de série temporal** da temperatura da sala a partir das leituras anteriores, **no servidor** (DP-9).
 6. **Taxas (DP-11): produção a 600 s**; modo de teste a 60 s ou 20 s, só para a apresentação.
-7. **Unificação dos repositórios (DP-16): adiada.**
+7. ~~Unificação dos repositórios (DP-16): adiada.~~ Decidida em 30/11 (abaixo).
 
-**Ressalva de escopo.** Não há, nos arquivos, o documento de instruções da AP3 (só o da AP2). A estrutura abaixo supõe o mesmo modelo LaTeX com `\CICLO{3}` e as pistas das aulas: a Ficha do Pipeline "vira rascunho do Capítulo 5 da AP3" e o checklist de 11/11 "é o esqueleto do capítulo de implantação". Quando houver instruções, os limiares e a rubrica devem ser reconferidos.
+**Decisões da equipe em 30/11 (incorporadas neste documento; mudam parte das de 25/11).**
+1. **O TermoLOG fica intocado (DP-16 decidida).**
+   - O repositório `ES2-UFPI/TermoLOG` não muda mais: nada de issue, PR ou branch lá.
+   - O TermoLOG do `8b1ad35` (o `main` de 24/11, que já contém a `dev` `1ebbcd7`) foi copiado para **`termolog/`** no TermoStats: backend, frontend, firmware, docs, Dockerfile e docker-compose, sem o `.github`.
+   - Os patches 0001 e 0002 **já estão aplicados** em `termolog/firmware/termolog/`. A origem está em `termolog/ORIGEM.md`, e a licença MIT foi mantida.
+   - Rotas novas e mudanças no contrato de API são documentadas na **wiki do TermoStats** (`Contrato-de-API-AP3`, `Modelo-de-Previsao`, `Origem-do-TermoLOG`).
+   - O que der para importar do TermoLOG e só adaptar é a regra.
+2. **Modelo pronto, sem treino (DP-17, nova).**
+   - O modelo é o **Chronos-Bolt** (Amazon), pré-treinado e usado *zero-shot*. Ele prevê os quantis 0,1/0,5/0,9 da temperatura *h* min à frente a partir do histórico da própria série.
+   - Baselines sem treino: **persistência** e **tendência linear dos últimos 30 min**.
+   - **Univariado**: só temperatura. A umidade saiu das entradas.
+3. **A previsão não afeta o controle do AC (correção de 30/11, à tarde).**
+   - O controle do AC continua no produto, como no TermoLOG, e é usado normalmente: painel → `POST /salas/{id}/climatizacao` → nó central → LED IR no GPIO17 do nó de borda.
+   - A previsão é **só informativa**: não aciona nem altera o controle do AC, nem os alertas.
+   - O modelo usa **só a série de temperatura**: nem umidade nem comandos do AC entram como entrada.
+   - Os comandos registrados no backend continuam exportados: `importar_api.py --sala` → eventos `ac_ligado`/`ac_desligado`/`ac_ajustado`, com `erro_s` = janela + ciclo. Eles aparecem no relatório só como **contexto descritivo** (ex.: marcar no gráfico da série quando o AC foi ligado), **sem métrica por comando**.
+   - A análise do erro fica **só nos trechos de variação rápida** da própria série, já no `previsao/avaliar.py` (decidido em 30/11).
+   - A campanha da AP2 continua descrita como histórico.
+4. **DP-10 revista.**
+   - A tarefa continua: previsão de série temporal, no servidor, agora **sem treino**, com *h* = *30 min* proposto.
+   - O **passo da série é inferido das leituras** (mediana dos intervalos), porque o `intervalo_leitura_s` do TermoLOG vem sempre nulo (a US03 não foi feita).
+   - Assim a DP-11 (600 s em produção, 20/60 s no modo de teste) continua valendo em tempo físico.
+5. **Implantação no backend copiado (DP-9 continua: servidor).**
+   - Onde fica: o módulo `termolog/backend/previsoes/`, com a tabela `previsoes` (migration `0022`).
+   - Como roda: uma thread que, a cada `PREVISAO_INTERVALO_S` (padrão 60 s), prevê para os sensores com leitura nova e grava a previsão.
+   - Rotas: `GET /salas/{id}/previsao` e `GET /sensores/{id}/previsoes`.
+   - Dependência: torch + chronos-forecasting são opcionais.
+   - **Avaliação offline:** `previsao/avaliar.py`, que usa as mesmas funções de série e de previsão do backend.
+
+**O que a AP3 exige, conferido nos PDFs do curso `[V]`.**
+
+| Fonte | O que pede |
+|---|---|
+| Aula 01, slide 12 (avaliação) | "AP3 — Projeto integrador de AIoT: **pipeline completo, treinamento, otimização, implantação e benchmarking**", módulo 3, **07/12**; marcos do semestre: "projeto integrador de AIoT e **apresentação pública**" |
+| Aula 01, slide 13 (rubrica) | funcionalidade do protótipo (demonstrável) **30 %** · justificativa técnica (decisões com dados e *trade-offs*) **25 %** · robustez, testes e documentação **25 %** · comunicação (relatório e apresentação) **20 %** |
+| Aula 15 e Ficha do Pipeline | a ficha "vira rascunho do Capítulo 5 do relatório da AP3"; parte D: onde roda cada etapa (sincronizar, janelar, rotular, treinar, inferir); "onde vai rodar a inferência e qual dos cinco critérios decide" |
+| Aula 16 ("Para o relatório da AP3") | checklist de 6 itens antes de acreditar num número: baseline, separação, vazamento, métrica pelo erro mais caro, onde estão os erros, exemplos suficientes. Regressão é tarefa aceita, ao lado de classificação e detecção de anomalias |
+| Aula 17 ("Para o relatório da AP3") | "o modelo de vocês deveria caber numa Tabela 8": flash, RAM, tempo, energia, acerto e rádio; "é o esqueleto do capítulo de implantação" |
+
+**Risco registrado (30/11):** a descrição da AP3 diz **"treinamento"**, e o modelo escolhido é usado **sem treino**.
+- **Ação:** perguntar ao professor ou ao ministrante, de preferência na reposição de 02/12.
+- **Argumento:** o modelo foi pré-treinado por terceiros. Treinar um modelo próprio não é viável com a AP2 (um único evento) e com os poucos dias de coleta. "Otimização" e "benchmarking" são feitos de verdade (CT-29, CT-32).
+- **Saída se o docente exigir treino:** uma regressão linear treinada nos dias coletados, como comparação.
+
+**Ressalva de escopo.** Não há, nos arquivos, o documento de instruções da AP3 (só o da AP2). O quadro acima vem dos slides. A estrutura do relatório supõe o mesmo modelo LaTeX com `\CICLO{3}`. Quando houver instruções, os limiares e a rubrica devem ser reconferidos.
 
 ---
 
@@ -24,7 +68,7 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 3. **Nenhuma pendência da AP1 foi fechada na AP2** (RF-02, RNF-02, RF-04, timeout do DHT/CT-05, autonomia com bateria, RNF-04, RNF-05). Seguem abertas e entram no plano como regressão.
 4. **Há números que não fecham dentro da AP2** (1263 × 1213 leituras; 553 × 570 × 764 quedas; fases que somam 2019 em vez de 2003; autonomia com bases diferentes). Corrigir antes de usar esses números como baseline da AP3.
 5. **Nada do Módulo 3 está feito**: sem rótulos utilizáveis, sem janelas, sem características, sem baseline, sem custo de flash/RAM/tempo no ESP32, sem decisão de onde roda a inferência. O Cap. 5 da AP3 deve nascer da Ficha do Pipeline (pré-preenchida na seção 4).
-6. **Falta coleta**, e ela é o item de maior prazo. Com a DP-10 (previsão) e a DP-11 (600 s), o modelo precisa de **dias** de série contínua (144 leituras/dia). Sem ela, o grupo C não tem o que testar.
+6. **Falta coleta**, e ela é o item de maior prazo. Com a DP-10 (previsão) e a DP-11 (600 s), a avaliação precisa de **dias** de série contínua (144 leituras/dia). Com o modelo pronto (DP-17), não há treino: bastam *~2–3 dias* (1 de validação e o resto de teste). Sem a coleta, o grupo C não tem o que testar.
 
 ---
 
@@ -40,7 +84,7 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 | H6 | RNF-04: extremos da faixa do DHT22 | não testado | não testado | CT-RNF04 |
 | H7 | RNF-05: interferência (compressor/AC) | não testado | "parcial" por 33 min de AC ligado, sem compressor, nó fora do fluxo de ar | CT-RNF05 |
 | H8 | RF-01 em velocidade real (600 s) | só modo acelerado (1 s de sono) | estimado: 608,7 s (+1,5 %) por dedução | CT-01R |
-| H9 | Falha do sensor não aciona alarme (N falhas seguidas) | "previsto" | não feito | CT-05R: o nó registra a falha; o **aviso** depende de o servidor detectar sensor mudo (issue no TermoLOG) |
+| H9 | Falha do sensor não aciona alarme (N falhas seguidas) | "previsto" | não feito | CT-05R: o nó registra a falha; o **aviso** depende de o servidor detectar sensor mudo (issue no **TermoStats**, no backend copiado em `termolog/`) |
 | H10 | Ensaios de robustez feitos com **DHT11**, produto usa DHT22 | declarado | declarado como limitação | repetir H4/H7 com DHT22 |
 | H11 | Corrente do alarme (buzzer + LED = 35 mA) é estimativa | estimada | estimada; fora da conta | **deixa de se aplicar**: sem buzzer/LED no produto. A linha "alarme" sai do orçamento de energia |
 
@@ -109,7 +153,7 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
 | N5 `[A]` | CT-07: bateria real não usada; "autonomia" é conta. | CT-07R |
 | N6 `[A]` | Testes automatizados de `gravador.py`/`qualidade.py` "não foram executados para este relatório"; conferência feita "por contagem independente no mesmo CSV". | CT-18/20 com segundo caminho independente |
 | N7 `[A]` | Memória livre não registrada; vazamento não avaliável em 3 h. | CT-38 |
-| N8 `[A]` | CT-16: servidor derruba o lote com vários desvios (HTTP 500), defeito não corrigido; "alertas abertos" não verificados. | conferir no `main` do TermoLOG (o `AlertaService.abrir` foi refeito com `ON CONFLICT`); repetir o CT-16 com a `ponte_api.py` |
+| N8 `[A]` | CT-16: servidor derruba o lote com vários desvios (HTTP 500), defeito não corrigido; "alertas abertos" não verificados. | conferir na cópia `termolog/` (o `AlertaService.abrir` do `8b1ad35` foi refeito com `ON CONFLICT`); repetir o CT-16 com a `ponte_api.py` |
 
 **Rastreabilidade e redação**
 
@@ -132,26 +176,33 @@ A Ficha do Pipeline pede as respostas por escrito e diz que ela vira rascunho do
 | 1 | período e duração | `periodo_s` = 5 s; 16:01:32–18:48:26 = 10 014 s = 166,9 min `[V]` | — |
 | 2 | completude e maior lacuna | 63,1 % (1263/2003); **60,6 % com grandezas** (1213); maior lacuna 17:52:52–18:02:22 = 570 s ≈ 113 leituras `[V]`; explicação: queda da conexão ao broker (hipótese, não confirmada) | confirmar causa (CT-42) |
 | 3 | ts nulo e duplicatas | 0 e 0 `[V]`; **50 leituras sem grandezas** e 1 resíduo pré-reinício (seq 33). Política: marcar `sem_leitura`, nunca interpolar; remover duplicata por `(id, ts)`, não por `seq` (que recomeça no reinício) | decidir e testar (CT-19) |
-| 4 | rótulos e contagem | Na AP2: `ar_ligado` (16:01–16:35) e `ar_desligado` (16:35–fim), **1 transição**. Na AP3 (DP-10) o alvo é a **própria temperatura** *h* min à frente: não há rótulo manual. Os eventos do AC ficam como contexto para explicar o erro | dias de série a 600 s (CT-45) |
-| 5 | evento ou efeito? | Não se aplica ao alvo da AP3 (previsão). Vale para a análise do erro: anotar o **evento** (instante da troca do AC) e olhar o erro do modelo nos minutos seguintes | — |
-| 6 | erro da hora e quem anotou | AP2: ±~1 min, João Pedro, único observador. Na AP3, o alvo é medido pelo próprio sensor (o erro de hora é o do NTP do nó central, segundos); os eventos anotados só explicam o erro | — |
-| 7 | duração da janela | Fenômeno: +2 °C em ≈6 min e deriva > 2 h `[V]`. A 600 s, janela de entrada de 30–120 min = 3–12 leituras; horizonte *h* de 10–60 min | escolher no CT-22/CT-29 |
-| 8 | passo e pureza | Um par por leitura (passo = 600 s); par válido com ≥ 80 % da entrada e o alvo medido, sem atravessar lacuna. Na AP2 (5 s, uma tarde) não há série a 600 s que baste: 17 leituras `[V]` | contagem por dia (CT-21) |
-| 9 | três características | última leitura; **inclinação** (°C/min) dos últimos 30 min; média dos últimos 30 min; umidade como entrada extra. Em tempo físico, para o mesmo modelo servir à taxa de teste (DP-11) | CT-29 |
-| 10 | taxa basta? (Nyquist) | 5 s → só se vê o mais lento que 10 s: serve para uma subida de 6 min. **A 600 s do produto, Nyquist = 20 min**: o mesmo evento caberia em 1 amostra; a tarde inteira teria 17 leituras `[V]`. Consequência da DP-11 para a DP-10: a 600 s o modelo prevê a **tendência lenta** (deriva de dezenas de minutos a horas), não o degrau de 6 min logo depois de uma troca do AC. Declarar no Cap. 5 e medir o erro perto das trocas (CT-27) | — |
-| 11 | critério que decide onde infere | **capacidade** (decidido: servidor, DP-9). O nó de borda dorme 98 % do tempo e vê só o seu sensor; o modelo usa dias de histórico. Latência não decide (600 s); o rádio não muda (a leitura já vai inteira) | justificar com o CT-35/CT-37 |
-| 12 | RAM da janela no nó | não se aplica: a previsão roda no servidor. Referência: a 600 s, 2 h de entrada = 12 × 2 × 4 B = 96 B, o que mostra que caberia no nó; não foi para lá pela capacidade de histórico | — |
-| 13 | veredito | **precisa de mais coleta**: a AP2 tem uma tarde a 5 s; o modelo da AP3 precisa de ≥ 5 dias a 600 s | coleta contínua (6.5) |
+| 4 | rótulos e contagem | Na AP2: `ar_ligado` (16:01–16:35) e `ar_desligado` (16:35–fim), **1 transição** (histórico). Na AP3 (DP-10) o alvo é a **própria temperatura** *h* min à frente: não há rótulo manual. Os comandos do AC registrados no backend não são rótulo nem entrada do modelo, só contexto descritivo (DP-17) | dias de série a 600 s (CT-45) |
+| 5 | evento ou efeito? | Não se aplica ao alvo da AP3 (previsão, sem rótulo). A análise do erro olha só os trechos de variação rápida detectados na própria série (\|Δ*T*\| nos *h* min **antes** da origem acima de um limiar *proposto*, ex. *0,5 °C*). Não há métrica por comando do AC | limiar no CT-27 |
+| 6 | erro da hora e quem anotou | AP2: ±~1 min, João Pedro, único observador. Na AP3, o alvo é medido pelo próprio sensor, e o erro de hora é o do NTP do nó central (segundos). O comando do AC fica registrado no backend sozinho, com erro de até janela + ciclo (a hora da emissão do IR só sai na serial do nó de borda) | — |
+| 7 | duração da janela | Fenômeno: +2 °C em ≈6 min e deriva > 2 h `[V]`. A 600 s, o **contexto** do modelo pronto é medido em horas (*6, 12 ou 24 h* = 36, 72 ou 144 leituras); horizonte *h* de 10 a 60 min | escolher no CT-22/CT-29 (validação) |
+| 8 | passo e pureza | Uma **origem de previsão** por leitura. O passo é inferido das leituras (mediana dos intervalos; 600 s em produção). A origem é válida com o contexto *≥ 80 %* preenchido e o **alvo medido** em *t* + *h*. A lacuna entra no modelo como ausente (NaN), **nunca interpolada**. Na AP2 (5 s, uma tarde) não há série a 600 s que baste: 17 leituras `[V]` | contagem por dia (CT-21) |
+| 9 | três características | não se aplica do mesmo jeito: o modelo pronto (DP-17) recebe a **série bruta de temperatura** (univariada) e não características feitas à mão. Os baselines usam a última leitura (persistência) e a inclinação dos últimos 30 min (tendência). Nem umidade nem comandos do AC entram como entrada (DP-17) | CT-29 |
+| 10 | taxa basta? (Nyquist) | 5 s → só se vê o mais lento que 10 s: serve para uma subida de 6 min. **A 600 s do produto, Nyquist = 20 min**: o mesmo evento caberia em 1 amostra; a tarde inteira teria 17 leituras `[V]`. Consequência da DP-11 para a DP-10: a 600 s o modelo prevê a **tendência lenta** (deriva de dezenas de minutos a horas), não um degrau de poucos minutos. Declarar no Cap. 5 e medir o erro nos trechos de variação rápida (CT-27) | — |
+| 11 | critério que decide onde infere | **capacidade** (decidido: servidor, DP-9). O nó de borda dorme 98 % do tempo e vê só o seu sensor; o modelo usa horas de histórico e tem milhões de parâmetros. Latência não decide (600 s); o rádio não muda (a leitura já vai inteira) | justificar com o CT-35/CT-37 |
+| 12 | RAM da janela no nó | não se aplica: a previsão roda no servidor. Referência: a 600 s, 24 h de contexto = 144 × 4 B ≈ 0,6 kB caberia no nó, mas o **modelo** não (CT-35) | — |
+| 13 | veredito | **precisa de mais coleta**: a AP2 tem uma tarde a 5 s; sem treino (DP-17), a AP3 precisa de *≥ 2–3 dias* a 600 s (validação + teste) | coleta contínua (6.5) |
 
 ### Lacunas adicionais do Módulo 3 sem nenhuma cobertura na AP2
 
-- **Baseline** (Aula 16, checklist 1). Para previsão, a **persistência** ("a temperatura daqui a *h* é a de agora") é o baseline que o modelo precisa vencer, junto com a média recente e a tendência linear.
-- **Separação honesta** (checklist 2 e 3): **temporal** (o teste vem depois do treino), hiperparâmetros só na validação, teste aberto uma vez.
-- **Métrica pelo erro mais caro** (checklist 4–6): MAE, RMSE e **erro máximo**, porque um erro grande perto do limite da faixa é o que custa. Olhar o erro perto das trocas do AC (o modelo não prevê o clique do controle).
+- **Baseline** (Aula 16, checklist 1). Para previsão, a **persistência** ("a temperatura daqui a *h* é a de agora") é o baseline que o modelo precisa vencer, junto com a **tendência linear dos últimos 30 min**. Nenhum dos dois é treinado.
+- **Separação honesta** (checklist 2 e 3). Com o modelo pronto (DP-17) não há treino, logo não há vazamento de treino. Ainda assim há escolhas (variante, contexto, *h*). Elas são feitas num período de **validação** (o primeiro dia, ou a primeira parte da série), e o **teste** vem depois, aberto uma vez.
+- **Métrica pelo erro mais caro** (checklist 4–6): MAE, RMSE e **erro máximo**, porque um erro grande perto do limite da faixa é o que custa. Olhar à parte do resto o erro nos **trechos de variação rápida** detectados na própria série.
 - **Uso da previsão**: quantas saídas de faixa ela anunciaria com antecedência, e quantos avisos falsos por dia (CT-28).
-- **Tabela de custo estilo Tabela 8** (Aula 17): com a inferência no servidor, vira a justificativa da DP-9: custo medido no servidor e custo **estimado** no ESP32 (CT-35), mais o rádio (CT-37).
+- **Tabela de custo estilo Tabela 8** (Aula 17): com a inferência no servidor, vira a justificativa da DP-9:
+  - custo medido no servidor por variante do Chronos-Bolt: tempo por previsão e tamanho/memória (CT-29, CT-32);
+  - custo **estimado** no ESP32, por conta dos parâmetros contra a flash e a RAM (CT-35);
+  - o rádio (CT-37).
+- **Otimização e benchmarking** (descrição da AP3): sem treino, a otimização é escolher a **menor variante e o menor contexto** que mantêm o erro (CT-29), e o benchmarking é a tabela modelo × baselines × custo.
 - **Resultado do Lab 04** (acerto × custo, int8 × float32, EON). Não há ficha nem números nos arquivos; o relatório deve citar a variação da equipe e conclusões.
-- **Onde roda cada etapa** (Parte D da Ficha): sincronizar, janelar, rotular, treinar, inferir; nó × gateway × nuvem. Com a DP-8 revista, o "gateway" da Ficha é o **nó central**, e a sincronização (hora NTP no recebimento) já roda nele.
+- **Onde roda cada etapa** (Parte D da Ficha): sincronizar, janelar, rotular, treinar, inferir; nó × gateway × nuvem.
+  - Com a DP-8 revista, o "gateway" da Ficha é o **nó central**, e a sincronização (hora NTP no recebimento) já roda nele.
+  - Com a DP-17, "rotular" não se aplica (o alvo é a própria série) e "treinar" foi feito **por terceiros** (pré-treino do Chronos-Bolt).
+  - "Janelar" (montar o contexto) e "inferir" rodam no **servidor**, no backend copiado.
 - **Referências do módulo**: Arablouei et al. (2023), Fouda et al. (2022), Warden e Situnayake (2019), David et al. (2021, TFLM), Banbury et al. (2021, MLPerf Tiny), Zhou et al. (2019), Hammerla e Plötz (2015), docs do Edge Impulse. As 6 referências atuais (ESP32/MQTT/ESP-NOW) não cobrem ML.
 - **Declaração de IA** atualizada para o ciclo (R2).
 
@@ -159,36 +210,46 @@ A Ficha do Pipeline pede as respostas por escrito e diz que ela vira rascunho do
 
 ## 5. Decisões de projeto da AP3 (cada uma vira DP no Cap. 3)
 
-### 5.1 Tomadas (25/11)
+### 5.1 Tomadas (25/11 e 30/11)
 
 | DP | Decisão | Alternativas descartadas | Por quê | Consequência |
 |---|---|---|---|---|
 | **DP-8 (revista)** | rádio **LoRa 915 MHz**: nó de borda → nó central → API por HTTPS | ESP-NOW (proposta da AP2); Wi-Fi direto em cada nó (campanha da AP2) | o módulo chegou; o firmware do produto já usa LoRa com ack, 3 tentativas e fila no nó central; o nó de borda não sobe Wi-Fi nem TLS, e o pacote tem 12 B | o nó central entra no custo (E5); `ts` = hora do recebimento no nó central; o RSSI é do LoRa e é medido no nó central (CT-47); MQTT e broker saem do produto, e a campanha da AP2 vira histórico |
 | **DP-9** | a previsão roda **no servidor** | no nó de borda; no nó central (*gateway*); cascata | ver o quadro abaixo | o grupo D (custo no ESP32) perde o objeto e vira justificativa da DP-9; RF-11 passa a ser do servidor |
-| **DP-10** | tarefa = **previsão de série temporal**: prever a temperatura da sala *h* minutos à frente a partir das leituras anteriores (regressão) | classificação de estado; evento + horizonte; anomalia | o produto quer saber **para onde a temperatura vai**, não reconhecer o que já aconteceu. A regressão também não depende de ter muitos eventos anotados | sai o rótulo de evento; o alvo é a própria série. Métricas: MAE, RMSE e erro máximo contra a **persistência** e outros baselines. A separação é **temporal** (o teste vem depois do treino) |
-| **DP-11** | **produção a 600 s** (RF-01 da AP1); **modo de teste a 60 s ou 20 s**, só para a apresentação | 60 s em produção | autonomia: a rajada ocupa 1,6 % do tempo a 600 s e 16 % a 60 s | o modelo é treinado na série de 600 s, que precisa de **dias** de coleta contínua (6.5). O modo de teste é uma compilação com `-D JANELA_ENVIO_S=20` ou `60`; ver "Taxa de teste e modelo" abaixo |
-| **DP-13** | base do firmware = **TermoLOG `main` `8b1ad35`** + adaptações da AP3 | "firmware unificado" AP1 + Lab 03 | o firmware do produto já tem rede, fila, sono, relógio e idempotência | as etapas FW-0 a FW-9 saem; ficam os patches de `firmware/termolog-adaptacoes/` |
+| **DP-10** (revista em 30/11) | tarefa = **previsão de série temporal**: prever a temperatura da sala *h* minutos à frente (proposta *h* = *30 min*) a partir das leituras anteriores da própria série (regressão), **sem treino** (DP-17) | classificação de estado; evento + horizonte; anomalia | o produto quer saber **para onde a temperatura vai**, não reconhecer o que já aconteceu. A regressão também não depende de ter muitos eventos anotados | sai o rótulo de evento; o alvo é a própria série; os comandos do AC não são entrada; aparecem só como contexto descritivo (DP-17). Métricas: MAE, RMSE e erro máximo contra a **persistência** e a tendência. A separação é **temporal**: as escolhas são feitas na validação, e o teste vem depois. O **passo é inferido** das leituras (mediana dos intervalos), porque o `intervalo_leitura_s` vem nulo (US03 não feita); *h* e contexto ficam em tempo físico |
+| **DP-11** | **produção a 600 s** (RF-01 da AP1); **modo de teste a 60 s ou 20 s**, só para a apresentação | 60 s em produção | autonomia: a rajada ocupa 1,6 % do tempo a 600 s e 16 % a 60 s | o modelo é **avaliado** na série de 600 s, que precisa de **dias** de coleta contínua (6.5). O modo de teste é uma compilação com `-D JANELA_ENVIO_S=20` ou `60`; ver "Taxa de teste e modelo" abaixo |
+| **DP-13** | base do firmware = **TermoLOG `main` `8b1ad35`** + adaptações da AP3 | "firmware unificado" AP1 + Lab 03 | o firmware do produto já tem rede, fila, sono, relógio e idempotência | as etapas FW-0 a FW-9 saem; os patches de `firmware/termolog-adaptacoes/` estão **aplicados na cópia** `termolog/firmware/termolog/` (DP-16) |
 | **DP-14** | **sem alarme local**; aviso = notificação do servidor (Telegram e e-mail) quando a sala sai da faixa | buzzer/LED no nó (AP1) | a faixa vive no servidor e é editada no painel; o aviso chega a quem age | RF-03, RNF-02 e RF-04 da AP1 revistos (6.3); H11 e I4 deixam de se aplicar |
 | **DP-15** | filtro = **mediana de 5** em rajada (2,1 s entre amostras, ≥ 3 válidas), **sem EMA** | média de 5 espaçadas (`main`); mediana + EMA (AP1) | a mediana rejeita uma leitura mal decodificada sem atraso entre ciclos; a EMA atrasaria o alerta 2–3 ciclos e não tinha o que filtrar (AP2: 0 picos > 0,3 °C, σ ≈ 0,03 °C) | ~9 s acordado por ciclo; o CT-RNF05 confere se perto do compressor aparecem picos |
+| **DP-16** (30/11) | o TermoLOG fica **intocado**; a AP3 trabalha numa **cópia do `8b1ad35` em `termolog/`** dentro do TermoStats, com os patches aplicados | submódulo (recomendado em 25/11); subtree; tudo no TermoLOG; separados com patches | a equipe decidiu não mexer mais no repositório do TermoLOG; a cópia deixa firmware, backend e painel adaptáveis sem PR lá | issues e PRs só no TermoStats; rotas novas documentadas na **wiki do TermoStats**; as duas cópias divergem, e o relatório cita o `8b1ad35` como origem e a tag `ap3-rc` como o testado |
+| **DP-17** (30/11) | **modelo pronto, sem treino**: **Chronos-Bolt** (Amazon), pré-treinado em muitas séries e usado *zero-shot*; variantes tiny/mini/small/base (tamanhos `[A]`). Recebe **só a série de temperatura** (nem umidade nem comandos do AC) e devolve os quantis 0,1/0,5/0,9 em *t* + *h*. A previsão é **só informativa**: não aciona nem altera o controle do AC nem os alertas; o controle do AC pelo painel continua como no TermoLOG | regressão linear com atrasos (exige treino); árvore/MLP (exigem treino e mais dados); TimesFM (maior); TTM (o contexto mínimo, de centenas de passos, passa de 3 dias a 600 s `[A]`) | não há dias de coleta para treinar antes de 07/12; um modelo pronto prevê desde a primeira hora de série; os quantis dão uma faixa de incerteza e o **risco de sair da faixa** | não há fase de treino: o protocolo vira validação (escolhas) + teste (CT-26). A otimização é a escolha de variante e contexto (CT-29). Torch + chronos-forecasting ficam **opcionais** no backend; persistência e tendência rodam sem eles. **Risco**: a AP3 pede "treinamento" (ver o topo); fallback = regressão linear treinada como comparação |
 
 **Por que o servidor (DP-9), pelos cinco critérios da Aula 15:**
 - **Latência:** não decide. Uma leitura a cada 10 min e uma previsão de dezenas de minutos à frente toleram segundos de rede.
 - **Custo do rádio:** não muda. A leitura já vai inteira ao servidor (12 B a cada 600 s), porque a regra de faixa roda lá.
 - **Conectividade:** pesa contra o servidor. Sem rede não há previsão, mas também não há notificação, e as leituras esperam na fila do nó central e chegam depois.
 - **Privacidade:** a temperatura de uma sala não é dado sensível.
-- **Capacidade:** decide a favor do servidor. O nó de borda passa 98 % do tempo em deep sleep e vê só o seu sensor; o modelo usa o histórico (dias) e pode ser retreinado sem regravar placas.
+- **Capacidade:** decide a favor do servidor. O nó de borda passa 98 % do tempo em deep sleep e vê só o seu sensor. O modelo usa horas de histórico, tem milhões de parâmetros (`[A]`, CT-35) e pode ser trocado sem regravar placas.
 
-Para o Módulo 3 não ficar sem a parte de borda, o relatório traz **com números** por que o ESP32 não foi escolhido (CT-35 opcional: estimativa do Edge Impulse de tempo, RAM e flash do mesmo modelo no ESP32).
+Para o Módulo 3 não ficar sem a parte de borda, o relatório traz **com números** por que o ESP32 não foi escolhido. O CT-35 (opcional) compara os parâmetros do Chronos-Bolt com a flash e a RAM do ESP32.
 
-**Taxa de teste e modelo (DP-11):** um modelo treinado com passos de 10 min não pode ser aplicado tal qual a leituras de 20 s, porque "3 passos à frente" deixaria de ser 30 min. Recomendação: definir as entradas e o horizonte **em tempo físico**, e não em número de leituras. Exemplos: última leitura, média e inclinação (°C/min) dos últimos 30 min, horizonte *h* = 30 min. Assim o mesmo modelo serve às duas taxas, e o CT-48 confere o erro nas duas. Se não funcionar, a apresentação mostra a cadeia ao vivo no modo de teste (leitura → painel → notificação) e a previsão sobre a série de 600 s gravada.
+**Taxa de teste e modelo (DP-11):**
+- **O problema:** o modelo pronto trabalha em **passos**, então "3 passos à frente" só é 30 min a 600 s.
+- **A solução:**
+  - o serviço **infere o passo das leituras** (mediana dos intervalos, ou `PREVISAO_PASSO_S` se definido);
+  - o serviço converte *h* e o contexto, dados em tempo físico (`PREVISAO_HORIZONTE_MIN`, `PREVISAO_CONTEXTO_H`), em número de passos: a 600 s, *h* = 30 min são 3 passos; a 20 s, são 90.
+- **O mesmo modelo nas duas taxas:** assim ele serve às duas, e o CT-48 confere o erro nas duas.
+- **Limite do contexto:** o Chronos-Bolt aceita um contexto limitado (2048 passos `[A]`). A 20 s isso dá ≈ 11 h, que basta.
+- **Plano B:** se não funcionar, a apresentação mostra a cadeia ao vivo no modo de teste (leitura → painel → notificação) e a previsão sobre a série de 600 s gravada.
 
 ### 5.2 A decidir
 
 | DP | Decisão | Opções | Recomendação da varredura |
 |---|---|---|---|
-| DP-12 | Modelo e ferramenta | persistência / média móvel / tendência linear (baselines) · regressão linear com atrasos · árvore (*gradient boosting*) · MLP pequena; Python no servidor (scikit-learn) | começar pelos baselines e por uma regressão linear com atrasos; só subir de complexidade se o MAE cair de forma clara no teste temporal. O Edge Impulse fica opcional, para a estimativa de borda (CT-35) |
-| DP-16 | Como juntar os repositórios | submódulo · subtree · tudo no TermoLOG · separados | **adiada pela equipe**; opções em `AP3-firmware-ES2-x-roteiro.md`, seção 6. Até lá, o firmware vale como os patches desta pasta e o commit-base citado |
-| — | Horizonte *h* e entradas | *h* = 10, 30, 60 min; janela de entrada de 30 a 120 min | escolher *h* pelo uso: com 30 min, dá tempo de agir antes de a sala sair da faixa. Variar uma coisa por vez (CT-29) |
+| ~~DP-12~~ | ~~Modelo e ferramenta~~ | — | **substituída pela DP-17** (30/11): modelo pronto, sem treino |
+| ~~DP-16~~ | ~~Como juntar os repositórios~~ | — | **decidida em 30/11** (5.1) |
+| — | Variante do Chronos-Bolt, contexto e *h* | tiny/mini/small/base; contexto *6, 12, 24 h*; *h* = 10, 30, 60 min | escolher **na validação**, nunca no teste (CT-29). *h* pelo uso: com 30 min, dá tempo de agir antes de a sala sair da faixa. Preferir a menor variante que não piore o MAE de forma clara (otimização) |
+| — | "Treinamento" na descrição da AP3 | modelo pronto justificado · fine-tuning · regressão treinada como comparação | **perguntar ao docente** (02/12). Até a resposta, seguir com a DP-17 e manter a regressão treinada como fallback |
 
 ---
 
@@ -199,15 +260,16 @@ Para o Módulo 3 não ficar sem a parte de borda, o relatório traz **com númer
 - **Objeto**:
   - o firmware do produto TermoLOG: o nó de borda (ESP32 + DHT22 + LoRa) e o nó central (ESP32, LoRa + Wi-Fi), com as adaptações da AP3;
   - a API até a notificação (Telegram e e-mail);
-  - o pipeline de dados e o **modelo de previsão no servidor**;
+  - o pipeline de dados e o **modelo de previsão no servidor**: o módulo `termolog/backend/previsoes/` do backend copiado e a avaliação offline em `previsao/avaliar.py`;
   - a regressão das pendências da AP1/AP2, com os requisitos revistos.
 - **Fora do escopo declarado**:
   - inferência no ESP32 (DP-9): só a estimativa de custo para justificar a decisão;
-  - o painel, além do que os testes usam;
-  - o controle do ar-condicionado por infravermelho, usado só como fonte de evento;
+  - treino de modelo próprio (DP-17), salvo se o docente exigir (fallback);
+  - o painel, além do que os testes usam (a tela da previsão no frontend copiado vem depois);
+  - **o controle do AC como objeto de teste**: o controle por infravermelho continua no produto e é usado normalmente pelo painel, mas a AP3 não o testa nem o mede. A previsão não o aciona nem o altera (DP-17). Os comandos registrados aparecem só como contexto descritivo (ex.: marcados no gráfico da série), sem métrica por comando;
   - ESP-NOW/BLE (L4), cujo resultado fica na AP2.
 - **Numeração**: continua a da AP2 (CT-18 em diante). Reexecuções levam o sufixo `R`, e um CT cancelado mantém o número com o motivo.
-- **Congelamento**: tag `ap3-rc` no TermoStats, com o commit do firmware citado (commit-base + patches, até a DP-16), antes de qualquer teste "oficial". O commit entra no Cap. 4.
+- **Congelamento**: tag `ap3-rc` no TermoStats antes de qualquer teste "oficial". A tag fixa a cópia `termolog/` (origem `8b1ad35` + patches + módulo de previsão, DP-16). O commit entra no Cap. 4.
 
 ### 6.2 Níveis de veredito e evidência
 
@@ -225,7 +287,7 @@ Regras gerais:
 - (c) contagem sempre por **segundo caminho independente** quando possível: o log `[C]` do nó de borda × o log `[R]` do nó central × as leituras na API;
 - (d) lacunas nunca são interpoladas;
 - (e) todo log serial é gravado com a hora do computador (`pio device monitor -f time | tee log_CTxx.txt`);
-- (f) **em série temporal, nada de embaralhar**: o teste é sempre um trecho posterior ao treino.
+- (f) **em série temporal, nada de embaralhar**: o teste é sempre um trecho posterior ao período em que as escolhas foram feitas (validação; não há treino, DP-17).
 
 ### 6.3 Requisitos
 
@@ -244,19 +306,19 @@ Regras gerais:
 
 | ID | O sistema deve… | Critério de aceitação |
 |---|---|---|
-| RF-09 | gerar o conjunto de treino (pares entradas → alvo) a partir de `mensagens*.csv` por um script reprodutível | mesmas entradas → mesmo hash; contagens iguais às do `qualidade.py` |
-| RF-10 | montar os pares com janela de entrada, horizonte *h* e completude declarados, sem atravessar lacunas | par válido: *≥ 80 %* dos pontos da janela de entrada e o alvo medido (nunca interpolado) |
-| RF-11 | prever no servidor a temperatura *h* min à frente a cada leitura nova | previsão disponível antes da leitura seguinte; mesma saída que o modelo no notebook (paridade) |
+| RF-09 | gerar o conjunto de avaliação (origens de previsão: contexto → alvo) a partir de `mensagens*.csv` por um script reprodutível | mesmas entradas → mesmo hash; contagens iguais às do `qualidade.py` |
+| RF-10 | montar as origens com contexto, horizonte *h* e completude declarados, sem interpolar lacunas | origem válida: contexto com *≥ 80 %* das leituras esperadas e o alvo medido em *t* + *h* (nunca interpolado); a lacuna entra como ausente |
+| RF-11 | prever no servidor a temperatura *h* min à frente a cada leitura nova | previsão gravada antes da leitura seguinte; mesma saída que `previsao/avaliar.py` para o mesmo contexto (paridade: as duas usam as mesmas funções de `termolog/backend/previsoes/`) |
 | RF-12 | não perder leitura com o Wi-Fi ou a API fora do ar e identificar reinícios do nó de borda | Wi-Fi fora por 2 min → 0 leituras perdidas (fila do nó central); `boot` muda após EN e corte de energia |
 | RF-13 | manter a regra de faixa decidindo a notificação com o modelo ativo | a previsão não suprime nem atrasa a notificação de faixa |
 | RF-14 | oferecer o modo de teste (20 s ou 60 s) para a apresentação | a cadeia leitura → API → painel → previsão funciona na taxa de teste |
-| RNF-09 | prever melhor que o óbvio | no **teste temporal**, MAE do modelo ≤ *0,8* × MAE da persistência no horizonte *h*; reportar MAE, RMSE e erro máximo, também perto das trocas de estado do AC |
+| RNF-09 | prever melhor que o óbvio | no **teste temporal**, MAE do modelo ≤ *0,8* × MAE da persistência no horizonte *h*; reportar MAE, RMSE e erro máximo, também nos trechos de variação rápida da própria série |
 | RNF-10 | caber folgado no servidor | tempo por previsão e memória medidos; tempo ≪ 600 s |
 | RNF-12 | autonomia do nó de borda a 600 s com a rajada e o LoRa, com procedência por linha | ≥ *30 d* ou declarar o déficit; sem misturar mA de 5 V com mA de bateria |
 | RNF-13 | completude da coleta | ≥ 95 % das leituras esperadas por dia, contando as gravadas na API |
 | RNF-15 | enlace LoRa confiável no local | perda de leitura (depois das 3 tentativas) ≤ *1 %*; RSSI e SNR (p10, mediana) declarados |
 
-RNF-11 (latência de inferência no ESP32) e RNF-14 (erro do rótulo de evento) saem: a inferência não roda no ESP32 (DP-9), e o alvo não é mais um evento (DP-10). Os eventos anotados continuam úteis para **explicar** o erro (CT-27).
+RNF-11 (latência de inferência no ESP32) e RNF-14 (erro do rótulo de evento) saem: a inferência não roda no ESP32 (DP-9), e o alvo não é mais um evento (DP-10). O erro é analisado só nos trechos de variação rápida da própria série (CT-27). Os comandos do AC registrados no backend nunca entram no modelo e aparecem só como contexto descritivo (DP-17).
 
 ### 6.4 Casos de teste
 
@@ -269,7 +331,7 @@ Prioridade: **P0** bloqueia o relatório; **P1** necessário para a nota de robu
 | CT-02R | RF-02 | 10 trocas de faixa pelo painel (valores diferentes); conferir em `GET /salas` e na classificação da leitura seguinte; reiniciar o backend e conferir de novo | 10/10 persistem | capturas + respostas da API | P0 |
 | CT-03R | RF-03, RNF-02 | 10 saídas de faixa (aquecer o sensor ou baixar o máximo da faixa no painel); anotar o fim da rajada (`[C]` com hora do PC), a `data_hora` do alerta na API e a chegada no Telegram e no e-mail. Pode rodar no modo de teste (20 s), declarando a janela usada | 10/10 nos dois canais; mediana e máximo ≤ janela + ciclo + *60 s*; decompor rajada → nó central → API → mensagem | planilha 10 linhas + capturas | P0 |
 | CT-04R | RF-04 | repetir o CT-03R e retirar a fonte de calor | status "ok" na primeira leitura dentro; 0 notificações novas enquanto o alerta está pendente; encerrar registra quem, quando e a ação | capturas do painel + API | P1 |
-| CT-05R | CT-05, H9 | DHT22 (não DHT11) desconectado por 10 min (modo de teste) | 0 reinícios (`boot` igual); `[E] evento=falha_dht` a cada janela e `falha_dht_persistente` após N; sem a issue "sensor mudo" no TermoLOG, **atende em parte** | log + hash | P0 |
+| CT-05R | CT-05, H9 | DHT22 (não DHT11) desconectado por 10 min (modo de teste) | 0 reinícios (`boot` igual); `[E] evento=falha_dht` a cada janela e `falha_dht_persistente` após N; sem a issue "sensor mudo" (no TermoStats, backend copiado), **atende em parte** | log + hash | P0 |
 | CT-01R | RF-01 | ≥ 25 ciclos a **600 s** reais (sai da própria coleta contínua, 6.5) | ≥ 20 intervalos consecutivos dentro de ± 10 % (intervalos entre as `data_hora` da API ou hora do PC no log) | log / CSV | P1 |
 | CT-07R | RNF-01, RNF-12 | medidor na linha da bateria do **nó de borda**, ≥ 3 ciclos; fases: sono, rajada, rádio (TX + espera do ack) | autonomia a 600 s com procedência por linha; sem alarme no orçamento | planilha + foto | P0 |
 | CT-RNF04 | RNF-04 | ≥ 2 pontos fora do típico, com termômetro de referência | \|erro\| ≤ ±0,5 °C | tabela de pares | P2 |
@@ -282,30 +344,30 @@ Prioridade: **P0** bloqueia o relatório; **P1** necessário para a nota de robu
 | CT-18 | RF-09 | abrir os `mensagens*.csv` (AP2: 2597 linhas; coleta da AP3: `mensagens_api.csv` do `importar_api.py`) | contagens iguais às do `qualidade.py`; 0 payload ilegível | P0 |
 | CT-19 | RF-09 | limpar: `ts` nulo, duplicatas por `(id, ts)`, `sem_grandezas`, faixa física | cada descarte contado (AP2: 1213 leituras com grandezas) | P0 |
 | CT-20 | RF-09 | sincronizar no `ts`, na grade de 600 s, com lacunas como NaN | completude por dia; **0 interpolados** | P0 |
-| CT-21 | RF-10 | montar os pares (janela de entrada → alvo em *h*) **[FALTA CÓDIGO]** (`pipeline/pares.py`) | par só com alvo medido e entrada ≥ 80 % completa; contagem de pares por dia; hash reprodutível | P0 |
-| CT-22 | RF-10 | sensibilidade: janela de entrada 30/60/120 min × *h* 10/30/60 min | tabela de pares por combinação | P1 |
+| CT-21 | RF-10 | (alterado pela DP-17) montar as **origens de previsão**: contexto → alvo em *t* + *h*, em `previsao/avaliar.py` | origem só com alvo medido e contexto ≥ *80 %* completo; contagem de origens por dia; hash reprodutível | P0 |
+| CT-22 | RF-10 | sensibilidade: contexto *6/12/24 h* × *h* 10/30/60 min | tabela de origens válidas por combinação | P1 |
 | CT-23 | — | **cancelado** (DP-9): a paridade nó × Python era para a inferência no ESP32 | — | — |
-| CT-24 | RNF-09 | separação temporal sem vazamento: o teste começa depois do fim do treino, com folga ≥ janela de entrada + *h* (`vazamento.py` adaptado **[FALTA CÓDIGO]**) | nenhum alvo de treino dentro do período de teste; nenhum ponto do teste na entrada de um par de treino | P0 |
+| CT-24 | RNF-09 | (alterado pela DP-17) separação temporal: não há treino, mas há escolhas. O teste começa depois do fim da validação, com folga ≥ *h* | nenhum alvo da validação dentro do teste; nenhuma escolha (variante, contexto, *h*) feita olhando o teste | P0 |
 
 #### Grupo C — Modelo (previsão)
 
 | ID | Req. | Procedimento | Critério | Pri. |
 |---|---|---|---|---|
-| CT-25 | RNF-09 | baselines no mesmo teste: **persistência** (ŷ(t+h) = y(t)), média dos últimos 30 min, tendência linear | MAE, RMSE e erro máximo publicados **ao lado** do modelo | P0 |
-| CT-26 | RNF-09 | protocolo temporal: treino nos primeiros dias, validação no seguinte, teste nos últimos; hiperparâmetros só na validação; teste aberto **uma vez** (data, hash) | tabela do protocolo; sem retreino depois de ver o teste | P0 |
-| CT-27 | RNF-09 | erro no teste: MAE, RMSE, erro máximo; gráfico previsto × real; erro separado perto das trocas do AC (eventos anotados) e longe delas | MAE ≤ *0,8* × persistência; dizer onde o modelo erra | P0 |
-| CT-28 | RF-13 | uso da previsão para aviso antecipado: quantas saídas de faixa do teste a previsão anunciou com ≥ *h*/2 de antecedência, e quantos avisos falsos por dia | número reportado; a regra de faixa continua decidindo a notificação | P1 |
-| CT-29 | RNF-09 | uma mudança por vez (como o Lab 04): janela de entrada, *h*, entradas (só atrasos × atrasos + inclinação + umidade), modelo (linear × árvore × MLP) | tabela erro × complexidade; dizer se a mudança valeu | P1 |
-| CT-30 | RNF-09 | *walk-forward*: treinar até o dia *d*, testar no dia *d*+1, para cada *d* | MAE por dia, com média ± desvio | P1 |
-| CT-31 | RNF-09 | robustez a lacunas: apagar 1, 2 e 3 leituras seguidas na entrada | quanto o MAE piora; o que o serviço faz quando falta leitura | P2 |
+| CT-25 | RNF-09 | baselines sem treino no mesmo teste: **persistência** (ŷ(t+h) = y(t)) e **tendência linear dos últimos 30 min** (extrapolada até *t* + *h*) | MAE, RMSE e erro máximo publicados **ao lado** do modelo | P0 |
+| CT-26 | RNF-09 | (alterado pela DP-17) protocolo sem treino: **validação** no primeiro dia (ou na primeira parte da série), **teste** nos dias seguintes; variante, contexto e *h* escolhidos só na validação; teste aberto **uma vez** (data, hash) | tabela do protocolo; nenhuma escolha refeita depois de ver o teste | P0 |
+| CT-27 | RNF-09 | erro no teste: MAE, RMSE, erro máximo; gráfico previsto × real com a faixa q10–q90; erro separado nos **trechos de variação rápida** (\|Δ*T*\| nos *h* min **antes** da origem > *0,5 °C*, detectado na própria série; só o passado, para não favorecer a persistência) e no resto. Os comandos do AC (`importar_api.py --sala`) podem ser marcados no gráfico como contexto, sem métrica por comando | MAE ≤ *0,8* × persistência; dizer onde o modelo erra | P0 |
+| CT-28 | RF-13 | uso da previsão para aviso antecipado: quantas saídas de faixa do teste a previsão (ou o `risco` dos quantis) anunciou com ≥ *h*/2 de antecedência, e quantos avisos falsos por dia | número reportado; a regra de faixa continua decidindo a notificação | P1 |
+| CT-29 | RNF-09 | (alterado pela DP-17) **otimização e benchmarking**, uma mudança por vez (como o Lab 04), na validação: variante tiny × mini × small × base; contexto *6/12/24 h*; *h* | tabela erro × tempo por previsão × tamanho/memória ("Tabela 8" no servidor); dizer se a mudança valeu | P1 |
+| CT-30 | RNF-09 | (alterado pela DP-17) erro **por dia de teste**, sem retreino (não há treino) | MAE por dia, com média ± desvio | P1 |
+| CT-31 | RNF-09 | robustez a lacunas: apagar 1, 2 e 3 leituras seguidas no contexto (entram como ausentes, nunca interpoladas) | quanto o MAE piora; o que o serviço faz quando falta leitura | P2 |
 
 #### Grupo D — Custo (justificativa da DP-9)
 
 | ID | Req. | Procedimento | Critério | Pri. |
 |---|---|---|---|---|
-| CT-32 | RNF-10 | tempo por previsão e memória do serviço no servidor, ≥ 100 previsões | mediana, p95, máx.; tempo ≪ 600 s | P1 |
+| CT-32 | RNF-10 | tempo por previsão e memória do serviço no servidor, ≥ 100 previsões, por variante do Chronos-Bolt | mediana, p95, máx.; tempo ≪ 600 s | P1 |
 | CT-33…CT-34 | — | **cancelados** (DP-9): RAM e tempo de inferência no ESP32 | — | — |
-| CT-35 | — | opcional: o mesmo modelo no Edge Impulse (regressão), placa-alvo ESP32: tempo, RAM e flash **estimados** | tabela "caberia no ESP32? quanto custaria?" para justificar a DP-9 com número | P2 |
+| CT-35 | — | (alterado pela DP-17) opcional: estimar por conta se o Chronos-Bolt caberia no ESP32, comparando parâmetros × bytes por parâmetro (float32 e int8) com a flash (4 MB) e a RAM (520 kB) da placa. O Edge Impulse não se aplica a um modelo pronto desse tipo | tabela "caberia no ESP32? quanto custaria?" para justificar a DP-9 com número | P2 |
 | CT-36 | — | **cancelado** (DP-9): energia por inferência no nó | — | — |
 | CT-37 | DP-9 | rádio: 12 B por leitura × 144 leituras/dia no LoRa; comparar com "só a previsão" | tabela; mostra que inferir na borda não economizaria rádio | P1 |
 | CT-38 | — | **cancelado** (DP-9): vazamento de heap durante a inferência no ESP32 | — | — |
@@ -318,20 +380,20 @@ Prioridade: **P0** bloqueia o relatório; **P1** necessário para a nota de robu
 | CT-40 | RF-12 | desligar o Wi-Fi do nó central por 2 min (modo de teste) | leituras com ack no `[C]` = leituras na API no intervalo; 0 perdas; lotes reenviados com o mesmo `lote_id` | P0 |
 | CT-41 | RF-12 | EN e corte de energia no nó de borda e no nó central | nó de borda: `boot` muda e o motivo sai no `[E]`. Nó central: lotes pendentes sobrevivem e chegam sem duplicar | P1 |
 | CT-42 | — | **cancelado** (DP-8): o produto não usa MQTT; o N1 fica como hipótese não testada da AP2 | — | — |
-| CT-43 | RF-11 | previsão em operação: o serviço lê cada leitura nova, prevê e guarda; ≥ 24 h | previsões geradas para ≥ 95 % das leituras; MAE em operação comparável ao do CT-27 | P0 |
+| CT-43 | RF-11 | previsão em operação no backend copiado: a thread do `termolog/backend/previsoes/` prevê para cada sensor com leitura nova e grava na tabela `previsoes`; previsto × real por `GET /sensores/{id}/previsoes`; ≥ 24 h | previsões geradas para ≥ 95 % das leituras; MAE em operação comparável ao do CT-27 | P0 |
 | CT-44 | RF-13 | com a previsão ativa, 10 saídas de faixa + 1 h estável | 10/10 notificadas; 0 notificações falsas; a previsão não muda a notificação de faixa | P1 |
-| CT-45 | RNF-13 | **coleta contínua** (6.5) | completude ≥ 95 % por dia; dias suficientes para treino, validação e teste | P0 |
+| CT-45 | RNF-13 | **coleta contínua** (6.5) | completude ≥ 95 % por dia; dias suficientes para validação e teste (sem treino, DP-17) | P0 |
 | CT-46 | — | (30/11) API em `https://` com `API_CA_CERT`; trocar por um certificado errado | o nó central recusa o servidor errado e mantém a fila | P2 |
 | CT-47 | RNF-15 | enlace LoRa no local, ≥ 1 h (ou a própria coleta), na distância real | perda = janelas com `ack=0` ÷ janelas; RSSI/SNR do `[R]` (p10, mediana). Fecha N3 | P1 |
-| CT-48 | RF-14 | **ensaio da apresentação** no modo de teste (20 s ou 60 s): leitura → API → painel → previsão → notificação de faixa | roteiro cronometrado sem falha; se o modelo usa entradas em tempo físico, o erro na taxa de teste é comparável ao de 600 s | P1 |
+| CT-48 | RF-14 | **ensaio da apresentação** no modo de teste (20 s ou 60 s): leitura → API → painel → previsão (`GET /salas/{id}/previsao`) → notificação de faixa | roteiro cronometrado sem falha; com o passo inferido e *h* em tempo físico, o erro na taxa de teste é comparável ao de 600 s | P1 |
 
 ### 6.5 Coleta da AP3 (o item de maior prazo)
 
 Com a DP-10 (previsão) e a DP-11 (600 s), o que importa é **tempo de série**: cada dia rende 144 leituras. Requisitos mínimos *propostos*:
 
-- **Coleta contínua a 600 s** com o firmware de produção (patches aplicados), começando **já**: ≥ **5 dias** completos (≈ 720 leituras) para treino (3), validação (1) e teste (1). Com menos, usar *walk-forward* (CT-30) e declarar.
-- **Uso normal da sala**: o AC ligado e desligado como no dia a dia, sem roteiro. A variação é o que o modelo precisa aprender. Anotar as trocas do AC (`evento.py --local` ou pelo painel) só para explicar o erro.
-- **Backend e nó central ligados o tempo todo**; o `importar_api.py` roda uma vez por dia e o CSV é guardado (`dados/coleta_ap3/mensagens_api.csv`).
+- **Coleta contínua a 600 s** com o firmware de produção (a cópia `termolog/firmware/termolog/`, com os patches), começando **já**. Sem treino (DP-17), o mínimo *proposto* é **≥ 3 dias** completos (≈ 430 leituras): 1 de validação e 2 de teste. Com 2 dias, 1 + 1, declarado. Cada dia a mais vira teste.
+- **Uso normal da sala**, sem roteiro. O modelo não aprende nada com ela, mas o teste precisa conter a variação real da sala. O AC é usado normalmente, inclusive pelo painel; os comandos ficam registrados no backend sozinhos, e o uso pelo controle remoto pode ir para o diário. Eles servem só como contexto descritivo no relatório.
+- **Backend (cópia `termolog/`, Docker) e nó central ligados o tempo todo**, com a previsão ativa (CT-43). O `importar_api.py` roda uma vez por dia e o CSV é guardado (`dados/coleta_ap3/mensagens_api.csv`).
 - **Logs seriais**: o do nó central por pelo menos 1 dia (RSSI contínuo, CT-47); o do nó de borda quando houver computador ligado a ele.
 - **Termômetro de referência** ao lado do DHT22 em pelo menos uma sessão (CT-RNF04).
 - **Sessões curtas no modo de teste** (20 s ou 60 s) só para os testes de bancada (CT-03R, CT-05R, CT-40) e o ensaio da apresentação (CT-48), **em outro sensor ou em outro período**, para não misturar taxas na série de produção.
@@ -342,19 +404,21 @@ Com a DP-10 (previsão) e a DP-11 (600 s), o que importa é **tempo de série**:
 |---|---|---|---|
 | AP1 | RF-01, RF-02, RF-03 (revisto), RF-04 (revisto), RNF-01, RNF-02 (revisto), RNF-04, RNF-05 | CT-01R…CT-07R, CT-RNF04/05 | grupo A; a revisão sai da DP-14 |
 | AP2 | RF-05…RF-08, RNF-06…RNF-08 | CT-08…CT-17 (herdados), CT-40/41/45/47 | CT-42 cancelado (DP-8) |
-| AP3 | RF-09…RF-14, RNF-09, RNF-10, RNF-12, RNF-13, RNF-15 | CT-18…CT-48 | CT-23, CT-33, CT-34, CT-36 e CT-38 cancelados (DP-9) |
+| AP3 | RF-09…RF-14, RNF-09, RNF-10, RNF-12, RNF-13, RNF-15 | CT-18…CT-48 | CT-23, CT-33, CT-34, CT-36 e CT-38 cancelados (DP-9); CT-21, CT-24, CT-26, CT-29, CT-30 e CT-35 alterados (DP-17, sem treino); CT-27 e RNF-09 alterados (DP-17: erro nos trechos de variação rápida da própria série) |
 
-### 6.7 Cronograma (hoje é 25/11; AP3 em 07/12)
+### 6.7 Cronograma (revisto em 30/11; AP3 em 07/12)
+
+Em 30/11 a coleta contínua a 600 s **ainda não tinha começado** (nenhum dado novo em `dados/`) e continua o caminho crítico. Cada dia de atraso é um dia a menos de teste.
 
 | Data | Marco | Testes que destrava |
 |---|---|---|
-| 25–26/11 | aplicar os patches, compilar e gravar os dois nós a **600 s**; subir o backend; **iniciar a coleta contínua** | CT-39, CT-45 (início), CT-01R |
-| 26–28/11 | bancada em outro sensor, no modo de teste: notificação, sensor desconectado, Wi-Fi fora, reinícios | CT-02R…CT-05R, CT-40, CT-41 |
-| 26–29/11 | código: `pares.py`, separação temporal, baselines de previsão e métricas de regressão; serviço de previsão no servidor | CT-21, CT-24, CT-25 |
-| até 29/11 | **Lab 04** (se ainda não feito); opcional, estimativa de borda no Edge Impulse | CT-35 |
-| 30/11 | aula de segurança | CT-46 |
+| 30/11 | cópia do TermoLOG em `termolog/` com os patches (feito, sem commit); módulo `previsoes` no backend copiado; `previsao/avaliar.py`; wiki do TermoStats; aula de segurança | CT-21, CT-25 (código), CT-46 |
+| 30/11–01/12 | compilar e gravar os dois nós a **600 s** a partir de `termolog/firmware/termolog/`; subir o backend copiado (Docker) com a previsão ativa; **iniciar a coleta contínua** | CT-39, CT-45 (início), CT-01R, CT-43 (início) |
 | 01/12 | medir a corrente do nó de borda; enlace LoRa no local | CT-07R, CT-47 |
-| 01–04/12 | treinar e avaliar com os dias coletados; previsão em operação | CT-26…CT-32, CT-43, CT-44 |
+| 01–03/12 | bancada em outro sensor, no modo de teste: notificação, sensor desconectado, Wi-Fi fora, reinícios | CT-02R…CT-05R, CT-40, CT-41 |
+| 02/12 | (reposição) **perguntar ao docente** sobre "treinamento" com modelo pronto | risco da DP-17 |
+| 02–03/12 | dia de **validação** fechado: escolher variante, contexto e *h* | CT-22, CT-26, CT-29 |
+| 04–05/12 | **teste** nos dias seguintes (aberto uma vez); previsão em operação ≥ 24 h; custo no servidor | CT-25, CT-27, CT-28, CT-30…CT-32, CT-43, CT-44 |
 | 04–05/12 | ensaio da apresentação no modo de teste | CT-48 |
 | 05–06/12 | congelar (`tag ap3-rc`), compilar o PDF, checklist de envio | — |
 
@@ -364,21 +428,23 @@ Com a DP-10 (previsão) e a DP-11 (600 s), o que importa é **tempo de série**:
 |---|---|---|
 | 1 | arquitetura atual (nó de borda → LoRa → nó central → API → previsão e notificação) | DP-8, DP-9 |
 | 2 | requisitos revistos e novos; tabela de rastreabilidade | 6.3, 6.6 |
-| 3 | DP-8 revista e DP-9…DP-16, com alternativas, critério, evidência e consequência | seção 5 |
-| 4 | firmware do produto (os dois nós), filtro, log, taxa de produção × de teste, commit da entrega | CT-39 |
-| 5 | **pipeline**: Ficha do Pipeline, montagem dos pares, separação temporal, Nyquist a 600 s | seção 4, CT-18…CT-24 |
-| 6 | **modelo**: baselines, protocolo temporal, MAE/RMSE, previsto × real, variações | CT-25…CT-31 |
-| 7 | **implantação**: por que no servidor (cinco critérios + custo estimado no ESP32), serviço de previsão, custo medido no servidor | DP-9, CT-32, CT-35, CT-37 |
+| 3 | DP-8 revista e DP-9…DP-17, com alternativas, critério, evidência e consequência | seção 5 |
+| 4 | firmware do produto (os dois nós, cópia do `8b1ad35` em `termolog/` + patches), filtro, log, taxa de produção × de teste, commit da entrega | CT-39, DP-16 |
+| 5 | **pipeline**: Ficha do Pipeline, origens de previsão (contexto → alvo), passo inferido, separação temporal, Nyquist a 600 s | seção 4, CT-18…CT-24 |
+| 6 | **modelo pronto + baselines**: Chronos-Bolt *zero-shot* (por que sem treino; o risco do item "treinamento"), persistência e tendência, protocolo validação → teste, MAE/RMSE/erro máximo, previsto × real com faixa q10–q90, erro nos trechos de variação rápida (comandos do AC só marcados no gráfico); a previsão não mexe no controle do AC; otimização/benchmarking das variantes | DP-17, CT-25…CT-31 |
+| 7 | **implantação** no backend copiado: por que no servidor (cinco critérios + custo estimado no ESP32); módulo `previsoes` (thread, tabela, rotas `GET /salas/{id}/previsao` e `GET /sensores/{id}/previsoes`, documentadas na wiki do TermoStats); "Tabela 8" no servidor | DP-9, DP-16, CT-32, CT-35, CT-37, CT-43 |
 | 8 | testes (todos os CTs), incluindo falhas e cancelados | 6.4 |
 | 9 | resultados: série da coleta, previsões em operação, "o modelo vale o custo?" | CT-43, CT-45 |
-| 10 | limitações: o que a coleta não cobre e o que mudou desde a AP2 (rádio, alarme, filtro, tarefa) | — |
-| Apêndices | B (energia a 600 s), D (IA), E (checklist), F (coleta + eventos) | — |
+| 10 | limitações: o que a coleta não cobre; o que mudou desde a AP2 (rádio, alarme, filtro, tarefa, modelo sem treino) | — |
+| Apêndices | B (energia a 600 s), D (IA), E (checklist), F (coleta + comandos do AC registrados no backend, só como contexto descritivo) | — |
 
 ---
 
 ## 7. O que esta varredura não cobre
 
-- Não vi as instruções da AP3, o notebook da aula (dados de demonstração), nem a ficha preenchida do Lab 04; os valores do CT-22 e a seção 4 usam o que está nas aulas e nos seus dados.
+- Não vi as instruções da AP3 (não estão em `materiais-AP3` em 30/11), o notebook da aula (dados de demonstração), nem a ficha preenchida do Lab 04. O que a AP3 exige foi lido nos slides (Aulas 01, 15, 16 e 17) e na Ficha do Pipeline `[V]`. Os valores do CT-22 e a seção 4 usam o que está nas aulas e nos seus dados.
+- Os dados do Chronos-Bolt marcados `[A]` vêm de conhecimento prévio, não de checagem. Isso vale para os tamanhos das variantes, o limite de contexto de 2048 passos, a licença Apache-2.0 e a aceitação de ausentes (NaN) no contexto. Conferir na instalação.
+- A cópia `termolog/` com os patches não foi compilada de novo nem gravada em placa.
 - Os itens `[A]` vieram de leitura delegada do PDF; as contas que refiz estão marcadas `[V]`. O `Relatorio-TermoLOG-AP2-rascunho.pdf` não foi comparado com a versão final.
 - Os limiares em itálico são propostas, não regras do curso.
 - O firmware do TermoLOG e os patches não foram rodados em placa por mim; ver `firmware/termolog-adaptacoes/LEIAME.md` para o que foi compilado.

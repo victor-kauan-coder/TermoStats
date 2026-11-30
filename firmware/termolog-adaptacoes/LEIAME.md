@@ -1,17 +1,28 @@
 # Adaptações do firmware do TermoLOG para a AP3
 
-Série de patches sobre o firmware do repositório TermoLOG, commit base **`8b1ad35`** (`main` de 23/11/2026, igual à `dev` em `firmware/`). Os caminhos dentro dos patches são `firmware/termolog/...` e `README.md`, ou seja, os do TermoLOG.
+Série de patches sobre o firmware do repositório TermoLOG, commit base **`8b1ad35`** (`main` de 24/11/2026, que já contém a `dev` `1ebbcd7`). Os caminhos dentro dos patches são `firmware/termolog/...` e `README.md`, ou seja, os do TermoLOG.
+
+> **Estado em 30/11/2026 (DP-16 decidida):** o repositório do TermoLOG **não muda mais**. O TermoLOG do `8b1ad35` foi **copiado** para `termolog/` neste repositório (origem em `termolog/ORIGEM.md`), e os dois patches **já estão aplicados** nessa cópia, em `termolog/firmware/termolog/` e `termolog/README.md`. O comando usado foi `git apply --directory=termolog`, um patch por vez. **Não é preciso aplicar de novo.** Os arquivos `.patch` ficam aqui só como **registro** do que mudou sobre o `8b1ad35`. Nenhuma issue ou PR será aberta no TermoLOG: a seção "Como aplicar" abaixo vale só como histórico.
 
 | Patch | O que faz |
 |---|---|
 | `0001-…filtro-da-AP1…` | **Filtro da AP1 no nó de borda.** Um despertar por janela, com uma rajada de 5 leituras do DHT22 separadas por 2,1 s. A janela exige maioria válida (3 de 5), senão é falha e nada é enviado. O nó envia a **mediana** ao nó central. Sai a média de leituras espaçadas (`LEITURAS_POR_JANELA`). A janela mínima sobe de 10 para 15 s. No modo de demonstração, os comandos de IR também são aplicados entre as amostras. A EMA da AP1 **ficou de fora**: na AP2 não houve pico isolado acima de 0,3 °C, o σ entre leituras é ≈ 0,03 °C, e a EMA atrasaria os alertas do servidor em 2 a 3 ciclos. O README do TermoLOG foi atualizado. |
 | `0002-…log-estruturado…` | **Log `chave=valor` para os testes.** <br>• Nó de borda, `[C]` por janela: `t_ms`, `boot`, `ciclo`, `seq`, `validas`, `t_c`, `u_pct`, `tentativas`, `ack`, `acordado_ms`, `amostras_t`, `amostras_u`. <br>• Nó de borda, `[E]`: `boot` (com `reset` e `despertar`), `firmware` (com `commit`), `falha_dht`, `falha_dht_persistente` (após `FALHAS_N`, padrão 3), `sem_ack`, `radio_reiniciado`, `comando_ir`, `comando_ir_falhou`. <br>• Nó central, `[R]` por pacote: `sensor`, `seq`, `rssi`, `snr`, `repetida`, `guardada`, `sem_hora`. <br>• Nó central, `[E] evento=firmware` no boot. <br>• Contador `boot` na NVS, que só sobe quando o despertar não vem do deep sleep. <br>• Commit gravado via `-D COMMIT=\"…\"`. <br>• README do TermoLOG atualizado. |
 
-As mensagens de commit seguem o padrão do TermoLOG, mas trazem **`#N`** literal: troque pelo número da issue antes de abrir o PR, conforme a DoD de lá.
+As mensagens de commit seguem o padrão do TermoLOG e trazem **`#N`** literal. Como não haverá PR no TermoLOG (30/11), o `#N` fica como está.
 
-## Como aplicar
+## Como aplicar (histórico: já aplicado em `termolog/`)
 
-No TermoLOG, numa branch `nome#issue` criada a partir da `dev` (ou do `8b1ad35`):
+Na cópia dentro do TermoStats, que foi o que se fez em 30/11, rodando da raiz do repositório:
+
+```bash
+git apply --directory=termolog firmware/termolog-adaptacoes/0001-*.patch
+git apply --directory=termolog firmware/termolog-adaptacoes/0002-*.patch
+```
+
+O `git apply --check` com os dois patches juntos falha, porque o segundo depende do primeiro. Aplique um por vez.
+
+Plano original, antes de 30/11: no TermoLOG, numa branch `nome#issue` criada a partir da `dev` (ou do `8b1ad35`):
 
 ```bash
 git am /caminho/para/TermoStats/firmware/termolog-adaptacoes/*.patch

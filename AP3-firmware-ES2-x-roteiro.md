@@ -2,6 +2,13 @@
 
 Documento de trabalho (não entra no relatório). Feito em 25/11/2026 sobre `ES2-UFPI/TermoLOG`, `main` em `8b1ad35`. Para o firmware, a `dev` é idêntica ao `main`, e nenhuma branch remota tem commit de firmware mais novo que não esteja no `main`. Todo o código de `firmware/termolog/` foi lido inteiro (`no_borda.ino`, 539 linhas; `no_central.ino`, 1084 linhas; `platformio.ini`, `sketch.yaml`). Também li o README e, no backend, as partes que tocam o nó (ingestão, alertas, climatização). Cada linha abaixo vem do código, salvo quando está marcada como inferência.
 
+> **Atualização de 30/11/2026.**
+> - O repositório `ES2-UFPI/TermoLOG` **não muda mais**: nada de issue, PR ou branch lá.
+> - O TermoLOG do `8b1ad35` (o `main` de 24/11, que já contém a `dev` `1ebbcd7`) foi **copiado para `termolog/`** no TermoStats: backend, frontend, firmware, docs, Dockerfile e docker-compose, sem o `.github`. Os patches 0001 e 0002 **já estão aplicados** em `termolog/firmware/termolog/` (DP-16, seção 6).
+> - A previsão usa um **modelo pronto, sem treino**: o Chronos-Bolt, prevendo só a temperatura (DP-17).
+> - **A previsão não afeta o controle do AC** (correção de 30/11, à tarde). O controle por IR pelo painel continua como no TermoLOG. A previsão é só informativa. Os comandos registrados nunca entram no modelo e aparecem só como contexto descritivo, sem métrica por comando.
+> - Os números de linha das tabelas abaixo continuam os do `8b1ad35` **sem** os patches.
+
 Pergunta: **ainda é preciso o firmware unificado da seção 3.1 do roteiro (AP1 + Lab 03)?**
 Resposta curta: **não nessa forma.** O firmware do `main` já é o firmware do produto e supera os dois em rede, fila, sono e relógio. O que falta para a AP3 é **acrescentar** peças a ele, não juntar dois firmwares. As decisões da equipe estão na seção 3 e as adaptações preparadas na seção 4.
 
@@ -99,7 +106,9 @@ Legenda: ✅ pronto · 🟡 pronto de outro jeito (o teste muda) · ❌ falta ·
 | Autoria | os autores dos commits do firmware são da equipe | nada a declarar além do link do repositório |
 | Tarefa e local do modelo | **previsão de série temporal** da temperatura da sala, **no servidor** (DP-9, DP-10) | não há modelo no ESP32: os patches não precisam de log `[M]` nem de biblioteca do Edge Impulse; o custo no ESP32 vira estimativa opcional |
 | Taxas | **produção a 600 s**; modo de teste a 20 s ou 60 s só para a apresentação (DP-11) | `-D JANELA_ENVIO_S=600` na produção; `=20` ou `=60` numa compilação separada (o mínimo do patch 1 é 15 s) |
-| Repositórios | unificação **adiada** (DP-16) | os patches ficam nesta pasta até a decisão; a seção 6 guarda as opções |
+| Repositórios | ~~unificação adiada~~ → **decidido em 30/11 (DP-16)**: o TermoLOG fica intocado, e a AP3 trabalha numa **cópia do `8b1ad35` em `termolog/`** dentro do TermoStats | os patches já estão aplicados na cópia; issues, PRs e mudanças no contrato de API ficam no TermoStats e na wiki dele (seção 6) |
+| Modelo (30/11) | **modelo pronto, sem treino**: Chronos-Bolt, univariado, só temperatura (DP-17) | o firmware não muda por causa do modelo; a previsão roda no backend copiado (`termolog/backend/previsoes/`) |
+| Ar-condicionado (30/11, corrigido à tarde) | **a previsão não aciona nem altera o controle do AC** (nem os alertas): é só informativa. O controle continua como no TermoLOG: painel → `POST /salas/{id}/climatizacao` → nó central → LED IR no GPIO17 do nó de borda. Os comandos do AC **não são entrada** do modelo (DP-17) | o código de IR continua no firmware copiado e é usado normalmente; o `importar_api.py --sala` exporta os comandos entregues como eventos, usados só como **contexto descritivo** (ex.: marcados no gráfico da série), sem métrica por comando |
 
 **Por que a EMA saiu.** A EMA com α = 0,30 leva 2 a 3 ciclos para acompanhar um degrau: 20 a 30 min a 600 s. Como o servidor decide o alerta pelo valor recebido, ela atrasaria toda notificação. O que ela suavizaria quase não existe. Na campanha da AP2 `[V]`, em 1213 leituras a 5 s:
 - não houve nenhum pico isolado maior que 0,3 °C;
@@ -117,6 +126,8 @@ Se aparecer oscilação na borda da faixa (uma leitura sai, a seguinte volta), o
 
 Ficam em `firmware/termolog-adaptacoes/`, gerados com `git format-patch` num clone temporário. O checkout do TermoLOG em `~/Documents/UFPI/eng2/TermoLOG` não foi tocado. O `LEIAME.md` da pasta tem o commit base, o que cada patch faz, os resultados de compilação e como aplicar.
 
+**Desde 30/11** os dois patches estão **aplicados** na cópia `termolog/firmware/termolog/`. Os `.patch` ficam como registro do que mudou sobre o `8b1ad35`. A cópia com os patches **não foi compilada de novo** depois de copiada (não há `pio` nem `arduino-cli` no notebook Windows). Os tamanhos compilados do `LEIAME.md` são os da aplicação com `git am` no clone temporário.
+
 | Patch | O que muda | Por quê |
 |---|---|---|
 | 1 — filtro | `no_borda`: um despertar por janela; rajada de 5 amostras a 2,1 s; ≥ 3 válidas; envia a mediana; janela mínima de 15 s | DP-15 |
@@ -126,7 +137,7 @@ As mensagens de commit seguem o padrão do TermoLOG com `#N` no lugar da issue: 
 
 ### 4.2 Exportação para o pipeline (no TermoStats)
 
-`integracao/importar_api.py` faz login na API e lê `GET /sensores/{id}/leituras` (paginado). Grava `mensagens_api.csv` no formato do gravador, e o `limpar.py` em diante roda sem mudança. Com `--sala`, os comandos de climatização **entregues** viram eventos (`ac_desligado`, `ac_ligado`, `ac_ajustado`), com `erro_s` = janela + ciclo.
+`integracao/importar_api.py` faz login na API e lê `GET /sensores/{id}/leituras` (paginado). Grava `mensagens_api.csv` no formato do gravador, e o `limpar.py` em diante roda sem mudança. Com `--sala`, os comandos de climatização **entregues** viram eventos (`ac_desligado`, `ac_ligado`, `ac_ajustado`), com `erro_s` = janela + ciclo. Na AP3 a opção `--sala` é usada (na produção, com `--janela 600`). Os eventos são só contexto descritivo no relatório e nunca entram no modelo (DP-17). O script lê a API do backend copiado em `termolog/`, que tem as mesmas rotas do TermoLOG.
 
 Limitações declaradas no próprio script:
 - `ts` = hora do recebimento no nó central;
@@ -135,13 +146,13 @@ Limitações declaradas no próprio script:
 
 Testes sem rede em `integracao/test_importar_api.py`, todos passando. **Não testado contra uma API rodando.**
 
-### 4.3 Issues a abrir no TermoLOG (não preparei código)
+### 4.3 Issues (desde 30/11, no **TermoStats**, nunca no TermoLOG)
 
 | Issue | O que | Por quê |
 |---|---|---|
-| Sensor mudo | o servidor abre alerta e notifica quando um sensor ativo fica sem leitura por *k* janelas | sem alarme local, é o único jeito de o usuário saber que o DHT22 falhou (CT-05R, H9) |
-| Previsão no painel (opcional) | o backend guardar e mostrar a previsão do serviço do servidor | apresentação; depende da DP-16 (onde mora o código do modelo) |
-| (opcional) hora da emissão do comando | guardar quando o comando foi confirmado (`entregue_em`) | o rótulo de evento pelo painel teria erro de segundos sem precisar do log serial |
+| Sensor mudo | o backend copiado (`termolog/backend/`) abre alerta e notifica quando um sensor ativo fica sem leitura por *k* janelas | sem alarme local, é o único jeito de o usuário saber que o DHT22 falhou (CT-05R, H9) |
+| Previsão no backend e no painel | módulo `termolog/backend/previsoes/`: tabela `previsoes` (migration `0022`), thread que prevê para sensores com leitura nova, rotas `GET /salas/{id}/previsao` e `GET /sensores/{id}/previsoes`. A tela no frontend copiado vem depois | RF-11, CT-43, CT-48. As rotas novas são documentadas na wiki do TermoStats (`Contrato-de-API-AP3`) |
+| ~~(opcional) hora da emissão do comando~~ | — | **desnecessária** (30/11): não há análise do erro por comando do AC. Os comandos são só contexto descritivo, e o erro de janela + ciclo basta para marcá-los no gráfico |
 
 ---
 
@@ -160,12 +171,31 @@ Testes sem rede em `integracao/test_importar_api.py`, todos passando. **Não tes
   - 4.A reescrita;
   - 4.D e 4.E;
   - pendências de texto, cronograma e checklist.
+- **30/11** (nos três documentos):
+  - DP-16 decidida (cópia em `termolog/`);
+  - DP-17 nova (Chronos-Bolt sem treino, só temperatura);
+  - DP-10 revista (passo inferido das leituras, *h* em tempo físico);
+  - a previsão não afeta o controle do AC, que continua como no TermoLOG; os comandos registrados (`--sala`) são só contexto descritivo, e o erro é analisado só nos trechos de variação rápida da própria série;
+  - CT-21, CT-22, CT-24 a CT-30, CT-35 e CT-43 adaptados;
+  - o que a AP3 exige, conferido nos PDFs;
+  - cronograma a partir de 30/11.
 
 ---
 
-## 6. Como juntar os repositórios (DP-16, adiada pela equipe em 25/11)
+## 6. Como juntar os repositórios (DP-16, **decidida em 30/11**)
 
-Hoje há dois repositórios públicos. O `ES2-UFPI/TermoLOG` tem o produto: firmware, backend e painel, com DoD, CI e revisão por PR na `dev`. O `victor-kauan-coder/TermoStats` tem o pipeline, os dados, os scripts e o relatório. A AP3 precisa mexer no firmware e congelar tudo numa tag. Opções:
+**Decisão (30/11/2026):** o `ES2-UFPI/TermoLOG` **não muda de forma alguma**. A AP3 trabalha numa **cópia** dentro do TermoStats. Na prática é uma variante da opção B, sem `git subtree`:
+
+- **O que foi copiado:** o TermoLOG do `8b1ad35` (o `main` de 24/11, que já contém a `dev` `1ebbcd7`), com `git archive` e `core.autocrlf=false`, para `termolog/`. Vieram backend, frontend, firmware, docs, Dockerfile, docker-compose e LICENSE (MIT, mantida). O `.github` ficou de fora.
+- **Origem documentada** em `termolog/ORIGEM.md`.
+- **Patches:** 0001 e 0002 aplicados na cópia com `git apply --directory=termolog`, um por vez.
+- **Onde fica o trabalho:** mudanças da AP3 (firmware, backend, painel), issues e PRs, **só no TermoStats**. Rotas novas e mudanças em relação ao Contrato de API do TermoLOG ficam na **wiki do TermoStats** (`Contrato-de-API-AP3`, `Modelo-de-Previsao`, `Origem-do-TermoLOG`), etapa por etapa. A wiki do TermoLOG não é tocada.
+- **O que importar:** o que der para trazer do TermoLOG e só adaptar é a regra (código MIT).
+- **Consequência:** as duas cópias vão divergir. O relatório cita o `8b1ad35` como origem e o commit do TermoStats (tag `ap3-rc`) como o que foi testado.
+
+A tabela abaixo é o registro das opções consideradas em 25/11.
+
+Antes de 30/11 havia dois repositórios públicos. O `ES2-UFPI/TermoLOG` tem o produto: firmware, backend e painel, com DoD, CI e revisão por PR na `dev`. O `victor-kauan-coder/TermoStats` tem o pipeline, os dados, os scripts e o relatório. A AP3 precisa mexer no firmware e congelar tudo numa tag. Opções:
 
 | Opção | Como fica | A favor | Contra |
 |---|---|---|---|
@@ -174,11 +204,9 @@ Hoje há dois repositórios públicos. O `ES2-UFPI/TermoLOG` tem o produto: firm
 | C. Tudo no TermoLOG | mover pipeline, dados e relatório para uma pasta do TermoLOG | um repositório só | a DoD, o CI e os CODEOWNERS do TermoLOG valem para cada commit de dados e de relatório; CSV e LaTeX misturados ao produto; o histórico do TermoLOG é avaliado na outra disciplina |
 | D. Separados, com patches | como está agora | nada a configurar | sincronização manual; risco de testar um firmware e citar outro |
 
-**Recomendação: A.** As mudanças da AP3 no firmware (filtro, log, `boot`) são do produto, e os dois cursos usam o mesmo produto. Elas devem morar onde o produto mora. O TermoStats guarda o que é só da AP3 (pipeline, dados, relatório, `importar_api.py`) e aponta para o commit do firmware que foi testado.
+**Recomendação de 25/11: A (submódulo). Não seguida.** A A exigia PRs no TermoLOG, e a equipe decidiu em 30/11 não mexer nele. Os passos da A (issues e PR no TermoLOG, `git submodule add`) **não serão executados**.
 
-Passos, depois do seu "sim":
-1. Abrir as issues no TermoLOG e aplicar os patches numa branch `nome#issue` (`git am firmware/termolog-adaptacoes/*.patch`). Trocar o `#N` das mensagens e fazer o PR para a `dev`.
-2. No TermoStats, `git submodule add` apontando para o commit do PR aprovado, e apagar `firmware/termolog-adaptacoes/`.
-3. Na entrega, `tag ap3-rc` no TermoStats, com o submódulo no commit testado. O Cap. 4 cita esse commit.
-
-Nenhum desses passos foi executado: todos envolvem commit ou push.
+Passos da decisão de 30/11:
+1. ✅ Copiar o `8b1ad35` para `termolog/` e aplicar os patches. Feito em 30/11, **sem commit**.
+2. Revisar a cópia e fazer o commit no TermoStats, **com a autorização do Luanderson**.
+3. Na entrega, `tag ap3-rc` no TermoStats. O Cap. 4 cita o `8b1ad35` como origem e o commit da tag como o testado.
