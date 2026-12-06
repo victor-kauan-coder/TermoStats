@@ -97,6 +97,11 @@ test('cada desvio tem o seu texto', () => {
   assert.equal(textoDoDesvio('umidade_abaixo'), 'Umidade abaixo da faixa');
 });
 
+test('a mudança brusca de temperatura tem o seu texto', () => {
+  assert.equal(textoDoDesvio('temperatura_subindo'), 'Temperatura subindo rápido');
+  assert.equal(textoDoDesvio('temperatura_caindo'), 'Temperatura caindo rápido');
+});
+
 test('a ação corretiva vazia ou só com espaços é barrada', () => {
   assert.match(erroDaAcaoCorretiva('') ?? '', /Descreva a ação tomada/);
   assert.match(erroDaAcaoCorretiva('   \n ') ?? '', /Descreva a ação tomada/);

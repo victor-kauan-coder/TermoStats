@@ -16,6 +16,7 @@ import {
   podeVoltar,
   pontoMaisProximo,
   pontosDaGrandeza,
+  rotuloDoTempo,
   saidasDaFaixa,
   saiuDaFaixa,
   sumarioDoPeriodo,
@@ -57,6 +58,8 @@ const historico = (pontos: ReturnType<typeof ponto>[], faixa = FAIXA): Historico
 });
 
 test('a janela de cada período é a do contrato', () => {
+  assert.equal(duracaoDoPeriodo('hora'), 3_600_000);
+  assert.equal(duracaoDoPeriodo('seis_horas'), 6 * 3_600_000);
   assert.equal(duracaoDoPeriodo('dia'), 24 * 3_600_000);
   assert.equal(duracaoDoPeriodo('semana'), 7 * 24 * 3_600_000);
   assert.equal(duracaoDoPeriodo('mes'), 30 * 24 * 3_600_000);
@@ -189,7 +192,7 @@ test('o ponto mais perto do cursor, e nenhum quando não há pontos', () => {
 });
 
 test('as marcas do tempo ficam dentro da janela e em ordem', () => {
-  for (const periodo of ['dia', 'semana', 'mes'] as const) {
+  for (const periodo of ['hora', 'seis_horas', 'dia', 'semana', 'mes'] as const) {
     const fim = Date.parse('2026-11-11T14:57:00Z');
     const inicio = fim - duracaoDoPeriodo(periodo);
     const marcas = marcasDoTempo(inicio, fim, periodo);
@@ -203,4 +206,19 @@ test('as marcas do tempo ficam dentro da janela e em ordem', () => {
       marcas,
     );
   }
+});
+
+test('na hora as marcas vão de 15 em 15 min, e nas 6 h de hora em hora, com o relógio', () => {
+  // 11:57 a 13:27 em Brasília: a última hora e mais os 30 min da previsão.
+  const inicio = Date.parse('2026-11-11T14:57:00Z');
+  const fim = Date.parse('2026-11-11T16:27:00Z');
+  assert.deepEqual(
+    marcasDoTempo(inicio, fim, 'hora').map((m) => rotuloDoTempo(m, 'hora')),
+    ['12:00', '12:15', '12:30', '12:45', '13:00', '13:15'],
+  );
+  const seis = marcasDoTempo(fim - 6 * 3_600_000, fim, 'seis_horas');
+  assert.deepEqual(
+    seis.map((m) => rotuloDoTempo(m, 'seis_horas')),
+    ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00'],
+  );
 });

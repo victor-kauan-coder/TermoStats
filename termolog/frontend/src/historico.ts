@@ -15,15 +15,20 @@ export type Grandeza = 'temperatura' | 'umidade';
 const HORA = 3_600_000;
 const DIA = 24 * HORA;
 
-/** A janela de cada período é a do contrato (2.4): 24 h, 7 dias e 30 dias. */
+/**
+ * A janela de cada período é a do contrato (2.4): 24 h, 7 dias e 30 dias. AP3: última
+ * hora e 6 h, para ver de perto a previsão de 30 min (o eixo passa do agora até ela).
+ */
 export const PERIODOS: { id: PeriodoDoHistorico; rotulo: string; duracaoMs: number }[] = [
+  { id: 'hora', rotulo: 'Hora', duracaoMs: HORA },
+  { id: 'seis_horas', rotulo: '6 horas', duracaoMs: 6 * HORA },
   { id: 'dia', rotulo: 'Dia', duracaoMs: DIA },
   { id: 'semana', rotulo: 'Semana', duracaoMs: 7 * DIA },
   { id: 'mes', rotulo: 'Mês', duracaoMs: 30 * DIA },
 ];
 
 export const duracaoDoPeriodo = (periodo: PeriodoDoHistorico) =>
-  (PERIODOS.find((p) => p.id === periodo) ?? PERIODOS[0]).duracaoMs;
+  (PERIODOS.find((p) => p.id === periodo) ?? PERIODOS[2]).duracaoMs;
 
 export const UNIDADE: Record<Grandeza, string> = { temperatura: '°C', umidade: '%' };
 
@@ -161,22 +166,40 @@ export function rotuloDaJanela(inicioMs: number, fimMs: number) {
   return `${dia(a)} ${hora(a)} a ${dia(b)} ${hora(b)}`;
 }
 
-/** Marcas do eixo do tempo: de 4 em 4 h no dia, à meia-noite na semana e a cada 5 dias no mês. */
+/** Distância entre as marcas do eixo do tempo, em minutos, em cada período. */
+const PASSO_DAS_MARCAS_MIN: Record<PeriodoDoHistorico, number> = {
+  hora: 15,
+  seis_horas: 60,
+  dia: 4 * 60,
+  semana: 24 * 60,
+  mes: 5 * 24 * 60,
+};
+
+/**
+ * Marcas do eixo do tempo: de 15 em 15 min na hora, de hora em hora nas 6 h, de 4 em 4 h
+ * no dia, à meia-noite na semana e a cada 5 dias no mês.
+ */
 export function marcasDoTempo(inicioMs: number, fimMs: number, periodo: PeriodoDoHistorico) {
-  const passoHoras = periodo === 'dia' ? 4 : periodo === 'semana' ? 24 : 24 * 5;
+  const passoMin = PASSO_DAS_MARCAS_MIN[periodo];
   const primeira = new Date(inicioMs);
-  primeira.setMinutes(0, 0, 0);
-  if (passoHoras >= 24) primeira.setHours(0);
-  else primeira.setHours(Math.ceil(primeira.getHours() / passoHoras) * passoHoras);
+  primeira.setSeconds(0, 0);
+  if (passoMin < 60) {
+    primeira.setMinutes(Math.ceil(primeira.getMinutes() / passoMin) * passoMin);
+  } else {
+    const passoHoras = passoMin / 60;
+    primeira.setMinutes(0);
+    if (passoHoras >= 24) primeira.setHours(0);
+    else primeira.setHours(Math.ceil(primeira.getHours() / passoHoras) * passoHoras);
+  }
   const marcas: number[] = [];
-  for (let d = primeira.getTime(); d <= fimMs; d += passoHoras * HORA) {
+  for (let d = primeira.getTime(); d <= fimMs; d += passoMin * 60_000) {
     if (d >= inicioMs) marcas.push(d);
   }
   return marcas;
 }
 
 export const rotuloDoTempo = (ms: number, periodo: PeriodoDoHistorico) =>
-  periodo === 'dia' ? hora(new Date(ms)) : dia(new Date(ms));
+  periodo === 'semana' || periodo === 'mes' ? dia(new Date(ms)) : hora(new Date(ms));
 
 /** O ponto cujo centro está mais perto do instante, ou `null` sem pontos. */
 export function pontoMaisProximo(pontos: Ponto[], instanteMs: number, intervaloMs: number) {

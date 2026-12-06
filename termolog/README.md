@@ -40,13 +40,15 @@ A aba inicial mostra um card por sala, com a última temperatura e umidade. A sa
 
 ### 3. Abra uma sala
 
-Clique no card para ver a última leitura, o histórico e o gráfico de temperatura e umidade (dia, semana ou mês, com a faixa ideal marcada). Se a sala tiver um sensor de climatização, os botões **Ligar**, **Desligar** e **Ajustar** controlam o ar-condicionado por infravermelho; cada comando aparece registrado com quem mandou e a situação (pendente, entregue ou expirado).
+Clique no card para ver a última leitura, o histórico e o gráfico de temperatura e umidade (última hora, 6 horas, dia, semana ou mês, com a faixa ideal marcada; na hora, nas 6 h e no dia, a previsão de 30 min da temperatura aparece junto). Se a sala tiver um sensor de climatização, os botões **Ligar**, **Desligar** e **Ajustar** controlam o ar-condicionado por infravermelho; cada comando aparece registrado com quem mandou e a situação (pendente, entregue ou expirado).
 
 <p align="center"><img src="docs/imagens/uso-03-sala.png" width="700" alt="Tela de uma sala, com o gráfico de temperatura e umidade e o controle do ar-condicionado"></p>
 
 ### 4. Vá em Alertas
 
 Veja os pendentes, reconhecidos e encerrados. Em um alerta pendente, **Reconhecer** assume o caso; depois, **Encerrar alerta** pede a ação corretiva tomada.
+
+Além da saída de faixa, a tela mostra a **mudança brusca de temperatura** ("Temperatura subindo rápido" ou "Temperatura caindo rápido"), com o mesmo ciclo. Esse alerta não é enviado por e-mail nem pelo Telegram (ver [Alerta de mudança brusca](#alerta-de-mudança-brusca-ap3)).
 
 <p align="center"><img src="docs/imagens/uso-04-alertas.png" width="700" alt="Tela de Alertas, com alertas pendentes, reconhecidos e encerrados"></p>
 
@@ -270,6 +272,26 @@ pip install -r requirements-previsao.txt
 ```
 
 **Testes da previsão.** Os testes (`tests/test_previsoes_*.py`) usam os baselines e não precisam do torch.
+
+### Alerta de mudança brusca (AP3)
+
+A cada lote recebido, a API calcula, para cada leitura gravada, a **taxa de variação** da temperatura do sensor: a inclinação de Theil-Sen (mediana das inclinações entre pares de leituras) dos últimos 15 minutos, em °C/min. Quando a taxa passa de **0,17 °C/min** (10 °C/h), ela abre um alerta `temperatura_subindo` ou `temperatura_caindo` (`alertas/mudanca.py`).
+
+1. Um alerta por episódio: ele abre na leitura em que a taxa passa do limiar. Enquanto a temperatura segue mudando no mesmo sentido, não abre outro, e vale também a regra de um alerta pendente por sala e tipo.
+2. A taxa só é calculada com pelo menos 8 leituras cobrindo 80 % da janela. Logo depois de o sensor ligar, ou de uma lacuna, a janela curta pegaria um pedaço do ciclo do compressor do ar-condicionado e daria taxa alta sem a sala estar mudando.
+3. O alerta aparece na tela de alertas e nos relatórios, com o mesmo ciclo dos outros (pendente, reconhecido, encerrado), mas **não é notificado**: não vai por e-mail nem pelo Telegram.
+4. Lote atrasado (o nó central reenviando a fila) é tratado como na saída de faixa: as leituras entram em ordem cronológica, e uma leitura antiga não abre alerta se o mesmo tipo já teve um aberto por leitura posterior.
+
+Os valores padrão saíram das duas coletas da AP3 no TermoStats (`dados/coleta_ap3_2/deteccao-analise-3.md`): 14 de 14 eventos de liga e desliga do ar-condicionado detectados no sentido certo, nenhum alarme falso com o ciclo do compressor e cerca de 9 minutos de atraso. O limiar foi escolhido nesses mesmos dados, então convém conferir numa coleta nova.
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `MUDANCA_LIGADA` | `true` | `false` desliga o alerta. |
+| `MUDANCA_LIMIAR_C_MIN` | `0.17` | Limiar da taxa, em °C/min. |
+| `MUDANCA_JANELA_MIN` | `15` | Janela da taxa, em minutos. |
+| `MUDANCA_MINIMO_LEITURAS` | `8` | Leituras mínimas na janela. A 600 s, aumente a janela (ex.: 60 min) e baixe este número (ex.: 4). |
+
+A migration `0023` acrescenta os dois tipos à restrição da tabela `alertas`. Como os alertas não podem ser apagados, ela só pode ser desfeita num banco sem nenhum alerta de mudança brusca.
 
 ### Simulador de gateways
 

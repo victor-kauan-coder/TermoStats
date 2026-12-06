@@ -16,11 +16,20 @@ if TYPE_CHECKING:
 TipoDoDesvio = Literal[
     "temperatura_abaixo", "temperatura_acima", "umidade_abaixo", "umidade_acima"
 ]
+# Mudança brusca de temperatura (AP3): a taxa de variação passou do limiar
+# (alertas/mudanca.py). Aparece no painel e nos relatórios, mas não é notificada.
+TipoDeMudanca = Literal["temperatura_subindo", "temperatura_caindo"]
+TIPOS_DE_MUDANCA: tuple[TipoDeMudanca, ...] = (
+    "temperatura_subindo",
+    "temperatura_caindo",
+)
+TipoDoAlerta = TipoDoDesvio | TipoDeMudanca
 Situacao = Literal["pendente", "reconhecido", "encerrado"]
 
 
 class Alerta(Base):
-    """Leitura fora da faixa da sala, a ser notificada (US17)."""
+    """Leitura fora da faixa da sala, a ser notificada (US17), ou mudança brusca de
+    temperatura (AP3), só mostrada no painel e nos relatórios."""
 
     __tablename__ = "alertas"
     # Um só alerta pendente por desvio na sala: as leituras seguintes com o mesmo
@@ -35,7 +44,8 @@ class Alerta(Base):
         ),
         CheckConstraint(
             "tipo IN ('temperatura_abaixo', 'temperatura_acima', "
-            "'umidade_abaixo', 'umidade_acima')",
+            "'umidade_abaixo', 'umidade_acima', "
+            "'temperatura_subindo', 'temperatura_caindo')",
             name="tipo",
         ),
         CheckConstraint(
@@ -52,7 +62,7 @@ class Alerta(Base):
     leitura_id: Mapped[int] = mapped_column(
         ForeignKey("leituras.id", ondelete="RESTRICT")
     )
-    tipo: Mapped[TipoDoDesvio] = mapped_column(String(20))
+    tipo: Mapped[TipoDoAlerta] = mapped_column(String(20))
     # Hora em que a API abriu o alerta; a da medição é a da leitura.
     data_hora: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     situacao: Mapped[Situacao] = mapped_column(

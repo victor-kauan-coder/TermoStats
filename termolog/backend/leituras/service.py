@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from alertas.mudanca import ConfigDaMudanca, DetectorDeMudanca
 from alertas.service import AlertaService
 from database import ID_MAX, ID_MIN
 from leituras.models import Leitura, Lote
@@ -32,8 +33,10 @@ class LeituraRejeitada:
 class LeituraService:
     """Consultas e regras de negócio das leituras."""
 
-    def __init__(self, sessao: Session):
+    def __init__(self, sessao: Session, mudanca: ConfigDaMudanca | None = None):
         self.sessao = sessao
+        # Alerta de mudança brusca (AP3); sem config, vem das variáveis MUDANCA_*.
+        self.mudanca = mudanca or ConfigDaMudanca.do_ambiente()
 
     def historico_do_sensor(
         self,
@@ -117,6 +120,7 @@ class LeituraService:
 
         rejeitadas = []
         fora_da_faixa = []
+        aceitas = []
         for indice, leitura in enumerate(leituras):
             data_hora = _converter_data_hora(leitura.data_hora)
             motivo = self._motivo_da_rejeicao(
@@ -137,6 +141,7 @@ class LeituraService:
             tipos = desvios(gravada, sala)
             gravada.dentro_da_faixa = not tipos
             self.sessao.add(gravada)
+            aceitas.append((gravada, sala))
             if tipos:
                 fora_da_faixa.append((gravada, sala, tipos))
         lote.aceitas = len(leituras) - len(rejeitadas)
@@ -146,6 +151,14 @@ class LeituraService:
         # neste lote.
         for gravada, sala, tipos in sorted(fora_da_faixa, key=lambda f: f[0].data_hora):
             alertas.abrir(gravada, sala, tipos, agora)
+        # Mudança brusca (AP3): também em ordem cronológica, já com o lote inteiro no
+        # banco (flush acima), para a taxa de cada leitura ver as anteriores do lote.
+        if self.mudanca.ligada:
+            detector = DetectorDeMudanca(self.sessao, self.mudanca)
+            for gravada, sala in sorted(aceitas, key=lambda a: a[0].data_hora):
+                tipos = detector.mudancas(gravada)
+                if tipos:
+                    alertas.abrir(gravada, sala, tipos, agora)
         return lote
 
     def _lote(self, gateway_id: int, lote_id: UUID) -> Lote | None:

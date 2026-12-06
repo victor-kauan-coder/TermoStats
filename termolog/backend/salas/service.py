@@ -51,7 +51,7 @@ def classificar(leituras: list[Leitura], sala: Sala) -> Status:
 
 JANELA_DA_CONFORMIDADE = timedelta(hours=24)
 
-Periodo = Literal["dia", "semana", "mes"]
+Periodo = Literal["hora", "seis_horas", "dia", "semana", "mes"]
 
 
 @dataclass(frozen=True)
@@ -64,8 +64,11 @@ class Granularidade:
 
 # Dia de 5 em 5 min (288 pontos), semana de hora em hora (168) e mês (30 dias) de
 # 4 em 4 h (180): o gráfico nunca passa de 288 pontos, com 1 leitura por minuto ou
-# com 1 por hora (Contrato, 2.4).
+# com 1 por hora (Contrato, 2.4). AP3: última hora de minuto em minuto (60) e
+# 6 h de 2 em 2 min (180), para ver de perto a previsão de 30 min.
 PERIODOS: dict[Periodo, Granularidade] = {
+    "hora": Granularidade(timedelta(minutes=1), 60),
+    "seis_horas": Granularidade(timedelta(minutes=2), 180),
     "dia": Granularidade(timedelta(minutes=5), 288),
     "semana": Granularidade(timedelta(hours=1), 168),
     "mes": Granularidade(timedelta(hours=4), 180),

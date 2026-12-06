@@ -23,6 +23,8 @@ import Svg, {
 import {
   type Faixa,
   getHistoricoDaSala,
+  getHistoricoDePrevisoes,
+  getPrevisaoDaSala,
   type HistoricoDaSala,
   type PeriodoDoHistorico,
 } from '../api';
@@ -37,6 +39,7 @@ import {
   limitesDa,
   marcasDoTempo,
   PERIODOS,
+  type Ponto,
   podeVoltar,
   pontoMaisProximo,
   rotuloDaJanela,
@@ -49,6 +52,7 @@ import {
   UNIDADE,
 } from '../historico';
 import { limite, numero } from '../painel';
+import { fimComPrevisao, pontosDaPrevisao, previstoEm, temFaixa } from '../previsao';
 import type { Tema } from '../tema';
 import { ALVO_DE_TOQUE } from '../toque';
 import { useCelular } from '../useCelular';
@@ -59,7 +63,53 @@ import { Vidro } from './Vidro';
 type Estado =
   | { fase: 'carregando' }
   | { fase: 'erro'; mensagem: string }
-  | { fase: 'pronto'; dados: HistoricoDaSala; atualizando: boolean };
+  | {
+      fase: 'pronto';
+      dados: HistoricoDaSala;
+      previsao: PrevisaoNoGrafico | null;
+      atualizando: boolean;
+    };
+
+/** As previsões da temperatura (AP3) nos intervalos do gráfico: p50 em `media`, p10–p90. */
+type PrevisaoNoGrafico = {
+  pontos: Ponto[];
+  modelo: string;
+  horizonteMin: number;
+  comFaixa: boolean;
+};
+
+/**
+ * Previsões feitas para dentro da janela, de todos os sensores da sala. Só na hora, nas 6 h
+ * e no dia: a 1 previsão por minuto, a semana e o mês passariam do limite de 5000 da rota.
+ * Sem previsão (desligada, sala sem leituras), devolve null e o gráfico fica como era.
+ */
+const COM_PREVISAO: PeriodoDoHistorico[] = ['hora', 'seis_horas', 'dia'];
+
+async function buscarPrevisao(
+  salaId: number,
+  dados: HistoricoDaSala,
+): Promise<PrevisaoNoGrafico | null> {
+  const sala = await getPrevisaoDaSala(salaId);
+  const sensores = [...new Set(sala.previsoes.map((p) => p.sensor_id))];
+  if (sensores.length === 0) return null;
+  const inicioMs = Date.parse(dados.inicio);
+  // A previsão feita meia hora antes do início já cai dentro da janela.
+  const desde = new Date(inicioMs - sala.horizonte_min * 60_000).toISOString();
+  const historicos = await Promise.all(
+    sensores.map((id) => getHistoricoDePrevisoes(id, desde, dados.fim)),
+  );
+  const pontos = pontosDaPrevisao(
+    historicos.flatMap((h) => h.itens),
+    dados.intervalo_s * 1000,
+  ).filter((p) => p.t >= inicioMs);
+  if (pontos.length === 0) return null;
+  return {
+    pontos,
+    modelo: sala.modelo,
+    horizonteMin: sala.horizonte_min,
+    comFaixa: temFaixa(pontos),
+  };
+}
 
 // O SVG não herda a fonte da página: sem isto, os rótulos caem numa fonte com serifa.
 const FONTE = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
@@ -190,10 +240,14 @@ export function GraficoDaSala({
     // Trocar de período mantém o gráfico anterior apagado até o novo chegar: a tela não pula.
     setEstado((e) => (e.fase === 'pronto' ? { ...e, atualizando: true } : { fase: 'carregando' }));
     return getHistoricoDaSala(salaId, periodo, fim ?? undefined)
-      .then((dados) => {
+      .then(async (dados) => {
+        // A previsão é um extra: se falhar, o histórico aparece sem ela.
+        const previsao = COM_PREVISAO.includes(periodo)
+          ? await buscarPrevisao(salaId, dados).catch(() => null)
+          : null;
         if (!valeAinda()) return;
         setFoco(null);
-        setEstado({ fase: 'pronto', dados, atualizando: false });
+        setEstado({ fase: 'pronto', dados, previsao, atualizando: false });
       })
       .catch((erro: Error) => {
         if (valeAinda()) setEstado({ fase: 'erro', mensagem: erro.message });
@@ -206,6 +260,7 @@ export function GraficoDaSala({
   useEffect(() => (fim === null ? repetir(buscar, 60_000) : undefined), [fim, buscar]);
 
   const dados = estado.fase === 'pronto' ? estado.dados : null;
+  const previsao = estado.fase === 'pronto' ? estado.previsao : null;
   const apagado = useApagado(estado.fase === 'pronto' && estado.atualizando);
   const vazio = dados !== null && dados.pontos.length === 0;
   const fimMs = dados ? Date.parse(dados.fim) : Date.now();
@@ -357,6 +412,7 @@ export function GraficoDaSala({
         <Animated.View style={{ opacity: apagado }}>
           <Corpo
             dados={dados}
+            previsao={grandeza === 'temperatura' ? previsao : null}
             faixa={faixa}
             g={grandeza}
             tema={tema}
@@ -430,6 +486,7 @@ function Esqueleto({ tema }: { tema: Tema }) {
 /** O número grande do ponto, as frases do período e o gráfico. */
 function Corpo({
   dados,
+  previsao,
   faixa,
   g,
   tema,
@@ -440,6 +497,7 @@ function Corpo({
   chave,
 }: {
   dados: HistoricoDaSala;
+  previsao: PrevisaoNoGrafico | null;
   faixa: Faixa;
   g: Grandeza;
   tema: Tema;
@@ -454,6 +512,7 @@ function Corpo({
   const pontos = sumario?.pontos ?? [];
   const mostrado = pontos[foco ?? pontos.length - 1];
   const fora = mostrado ? saiuDaFaixa(mostrado, faixa, g) : false;
+  const previsto = mostrado && previsao ? previstoEm(previsao.pontos, mostrado.t) : null;
   const nome = g === 'temperatura' ? 'temperatura' : 'umidade';
   // O número escorrega até o valor novo em vez de trocar de uma vez.
   const exibido = useSuave(mostrado ? mostrado.media : null, 160);
@@ -480,6 +539,12 @@ function Corpo({
                 : `, de ${numero(mostrado.min)} a ${numero(mostrado.max)} ${UNIDADE[g]}`}
               {fora ? ', fora da faixa' : ''}
             </Text>
+            {previsto && previsao && (
+              <Text style={[styles.pequeno, { color: tema.texto2 }]}>
+                Previsto {previsao.horizonteMin} min antes: {numero(previsto.media)} {UNIDADE[g]}
+                {previsao.comFaixa ? ` (de ${numero(previsto.min)} a ${numero(previsto.max)})` : ''}
+              </Text>
+            )}
           </View>
         </View>
       )}
@@ -489,6 +554,7 @@ function Corpo({
       </View>
       <Grafico
         dados={dados}
+        previsao={previsao}
         faixa={faixa}
         g={g}
         tema={tema}
@@ -499,13 +565,14 @@ function Corpo({
         chave={chave}
         rotulo={`Gráfico de ${nome}. ${frases.faixa} ${frases.pior ?? ''} Use as setas para percorrer os intervalos.`}
       />
-      <Legenda tema={tema} />
+      <Legenda tema={tema} previsao={previsao} />
     </View>
   );
 }
 
 function Grafico({
   dados,
+  previsao,
   faixa,
   g,
   tema,
@@ -517,6 +584,7 @@ function Grafico({
   rotulo,
 }: {
   dados: HistoricoDaSala;
+  previsao: PrevisaoNoGrafico | null;
   faixa: Faixa;
   g: Grandeza;
   tema: Tema;
@@ -534,11 +602,15 @@ function Grafico({
   const cor = g === 'temperatura' ? tema.series[0] : tema.series[3];
   const intervaloMs = dados.intervalo_s * 1000;
   const inicioMs = Date.parse(dados.inicio);
-  const fimMs = Date.parse(dados.fim);
+  const fimDaJanelaMs = Date.parse(dados.fim);
+  const prevista = previsao?.pontos ?? [];
+  // A previsão mais nova passa do fim da janela: o eixo vai até ela.
+  const fimMs = fimComPrevisao(fimDaJanelaMs, prevista, intervaloMs);
+  const corDaPrevisao = tema.series[1];
   const area = { x0: ESQUERDA, x1: Math.max(ESQUERDA + 60, largura - DIREITA) };
   const tiraY = altura - ALTURA_DA_TIRA - 30;
   const baseY = tiraY - 12;
-  const escala = escalaDoEixo(pontos, faixa, g);
+  const escala = escalaDoEixo([...pontos, ...prevista], faixa, g);
   const desenhada = faixaNoGrafico(faixa, g, escala);
   const lim = limitesDa(faixa, g);
   const x = (ms: number) => area.x0 + ((ms - inicioMs) / (fimMs - inicioMs)) * (area.x1 - area.x0);
@@ -564,6 +636,21 @@ function Grafico({
       return `${cima.join('')}${baixo.join('')}Z`;
     })
     .join('');
+  const trechosPrevistos = trechosDaLinha(prevista, intervaloMs).filter((t) => t.length > 1);
+  const linhaPrevista = trechosPrevistos.map((t) => t.map(ponto).join('')).join('');
+  const faixaPrevista = previsao?.comFaixa
+    ? trechosPrevistos
+        .map((t) => {
+          const cima = t.map(
+            (p, i) => `${i === 0 ? 'M' : 'L'}${meio(p.t).toFixed(1)} ${y(p.max).toFixed(1)}`,
+          );
+          const baixo = [...t]
+            .reverse()
+            .map((p) => `L${meio(p.t).toFixed(1)} ${y(p.min).toFixed(1)}`);
+          return `${cima.join('')}${baixo.join('')}Z`;
+        })
+        .join('')
+    : '';
   const isolados = trechos.filter((t) => t.length === 1).map((t) => t[0]);
   const saidas = saidasDaFaixa(pontos, faixa, g, intervaloMs);
   // A linha em coral só nas sequências fora da faixa.
@@ -714,6 +801,32 @@ function Grafico({
           </SvgText>
         ))}
         <G clipPath="url(#revelar)">
+          {faixaPrevista !== '' && (
+            <Path d={faixaPrevista} fill={corDaPrevisao} fillOpacity={0.16} />
+          )}
+          {linhaPrevista !== '' && (
+            <Path
+              d={linhaPrevista}
+              fill="none"
+              stroke={corDaPrevisao}
+              strokeWidth={2}
+              strokeOpacity={0.9}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          )}
+          {fimMs > fimDaJanelaMs && (
+            <Line
+              x1={x(fimDaJanelaMs)}
+              x2={x(fimDaJanelaMs)}
+              y1={TOPO}
+              y2={baseY}
+              stroke={tema.texto2}
+              strokeWidth={1}
+              strokeDasharray="2 3"
+              opacity={0.6}
+            />
+          )}
           <Path d={variacao} fill={cor} fillOpacity={0.13} />
           {linha !== '' && (
             <Path
@@ -812,9 +925,23 @@ function Grafico({
   );
 }
 
-function Legenda({ tema }: { tema: Tema }) {
+function Legenda({ tema, previsao }: { tema: Tema; previsao: PrevisaoNoGrafico | null }) {
   return (
     <View style={styles.legenda}>
+      {previsao && (
+        <View style={styles.legendaItem}>
+          <View style={[styles.marca, { backgroundColor: tema.series[1] }]} />
+          <Text style={[styles.pequeno, { color: tema.texto2 }]}>
+            {`Previsão de ${previsao.horizonteMin} min (${previsao.modelo})`}
+          </Text>
+        </View>
+      )}
+      {previsao?.comFaixa && (
+        <View style={styles.legendaItem}>
+          <View style={[styles.marca, styles.marcaFaixa, { backgroundColor: tema.series[1] }]} />
+          <Text style={[styles.pequeno, { color: tema.texto2 }]}>Faixa p10–p90 (80 %)</Text>
+        </View>
+      )}
       <View style={styles.legendaItem}>
         <View style={[styles.marcaTracejada, { borderColor: tema.folga }]} />
         <Text style={[styles.pequeno, { color: tema.texto2 }]}>Faixa ideal</Text>
@@ -846,7 +973,7 @@ const styles = StyleSheet.create({
   h2: { fontSize: 22, fontWeight: '500', letterSpacing: -0.3 },
   controles: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   controlesEstreito: { justifyContent: 'space-between' },
-  opcoes: { flexDirection: 'row', gap: 6 },
+  opcoes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   opcao: {
     height: 34,
     paddingHorizontal: 14,
@@ -907,5 +1034,6 @@ const styles = StyleSheet.create({
   },
   legendaItem: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   marca: { width: 14, height: 3, borderRadius: 2 },
+  marcaFaixa: { height: 9, opacity: 0.35 },
   marcaTracejada: { width: 14, height: 0, borderTopWidth: 1.5, borderStyle: 'dashed' },
 });

@@ -6,7 +6,7 @@ from sqlalchemy import exists, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
-from alertas.models import Alerta, Situacao, TipoDoDesvio
+from alertas.models import Alerta, Situacao, TipoDoAlerta
 from alertas.situacoes import SITUACOES
 from leituras.models import Leitura
 from salas.models import Sala
@@ -48,10 +48,11 @@ class AlertaService:
         self,
         leitura: Leitura,
         sala: Sala,
-        tipos: list[TipoDoDesvio],
+        tipos: list[TipoDoAlerta],
         agora: datetime,
     ) -> None:
-        """Abre um alerta pendente para cada desvio que ainda não tem um na sala."""
+        """Abre um alerta pendente para cada tipo (desvio ou mudança brusca) que ainda
+        não tem um na sala."""
         for tipo in tipos:
             if self._superado_por_leitura_posterior(leitura, sala, tipo):
                 continue
@@ -83,7 +84,7 @@ class AlertaService:
                 self._abertos.append(alerta.id)
 
     def _superado_por_leitura_posterior(
-        self, leitura: Leitura, sala: Sala, tipo: TipoDoDesvio
+        self, leitura: Leitura, sala: Sala, tipo: TipoDoAlerta
     ) -> bool:
         """Leitura atrasada (o nó central reenvia o que acumulou sem internet) não
         abre alerta se o mesmo desvio já teve um alerta, em qualquer situação,

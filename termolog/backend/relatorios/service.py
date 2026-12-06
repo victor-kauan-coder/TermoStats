@@ -6,7 +6,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from alertas.models import Alerta, Situacao, TipoDoDesvio
+from alertas.models import Alerta, Situacao, TipoDoAlerta
 from leituras.models import Leitura
 from salas.models import Sala
 from salas.service import SalaService
@@ -35,7 +35,7 @@ class LinhaDeAlerta(NamedTuple):
     correspondentes ficam None."""
 
     aberto_em: datetime
-    tipo: TipoDoDesvio
+    tipo: TipoDoAlerta
     sensor_id: int
     # Valores da leitura que abriu o alerta.
     temperatura: float

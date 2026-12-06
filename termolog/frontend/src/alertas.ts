@@ -1,4 +1,4 @@
-import type { Alerta, SituacaoDoAlerta, TipoDoDesvio } from './api';
+import type { Alerta, SituacaoDoAlerta, TipoDoAlerta } from './api';
 
 // Regras da tela de alertas (#103): sem React, para testar no Node.
 
@@ -47,13 +47,15 @@ export function moverAlerta(listas: ListasDeAlertas, alerta: Alerta): ListasDeAl
 /** O alerta aparece com o filtro de sala atual (0 = todas as salas)? */
 export const daSala = (alerta: Alerta, salaId: number) => salaId === 0 || alerta.sala_id === salaId;
 
-const DESVIOS: Record<TipoDoDesvio, string> = {
+const DESVIOS: Record<TipoDoAlerta, string> = {
   temperatura_abaixo: 'Temperatura abaixo da faixa',
   temperatura_acima: 'Temperatura acima da faixa',
   umidade_abaixo: 'Umidade abaixo da faixa',
   umidade_acima: 'Umidade acima da faixa',
+  temperatura_subindo: 'Temperatura subindo rápido',
+  temperatura_caindo: 'Temperatura caindo rápido',
 };
-export const textoDoDesvio = (tipo: TipoDoDesvio) => DESVIOS[tipo] ?? 'Fora da faixa';
+export const textoDoDesvio = (tipo: TipoDoAlerta) => DESVIOS[tipo] ?? 'Fora da faixa';
 
 /** O limite de POST /alertas/{id}/encerrar (Contrato, 2.7). */
 export const TAMANHO_MAXIMO_DA_ACAO = 2000;

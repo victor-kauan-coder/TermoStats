@@ -288,7 +288,7 @@ export const cadastrarGateway = (nome: string) =>
   pedir<GatewayCriado>('/gateways', 'POST', { nome });
 
 // Série histórica da sala para o gráfico (Contrato de API, 2.4, #104).
-export type PeriodoDoHistorico = 'dia' | 'semana' | 'mes';
+export type PeriodoDoHistorico = 'hora' | 'seis_horas' | 'dia' | 'semana' | 'mes';
 export type EstatisticaDoHistorico = { media: number; min: number; max: number };
 /** Um intervalo com leitura. Intervalo sem leitura não vem: o gráfico deixa o vão. */
 export type PontoDoHistorico = {
@@ -312,6 +312,53 @@ export const getHistoricoDaSala = (salaId: number, periodo: PeriodoDoHistorico, 
     `/salas/${salaId}/historico?${new URLSearchParams({ periodo, ...(fim ? { fim } : {}) })}`,
   );
 
+// Previsão da temperatura (AP3; ver "Previsão da temperatura" no README do backend).
+// `temperatura_prevista` é o p50; `intervalo` é a faixa p10–p90.
+export type IntervaloDaPrevisao = { p10: number; p90: number };
+export type PrevisaoDaSala = {
+  sala_id: number;
+  nome: string;
+  faixa: Faixa;
+  modelo: string;
+  horizonte_min: number;
+  previsoes: {
+    sensor_id: number;
+    base_data_hora: string;
+    alvo_data_hora: string;
+    temperatura_atual: number;
+    temperatura_prevista: number;
+    intervalo: IntervaloDaPrevisao;
+    risco: string;
+    gerada_em: string;
+  }[];
+};
+export type ItemDoHistoricoDePrevisoes = {
+  base_data_hora: string;
+  alvo_data_hora: string;
+  temperatura_prevista: number;
+  intervalo: IntervaloDaPrevisao;
+  temperatura_real: number | null;
+};
+export type HistoricoDePrevisoes = {
+  sensor_id: number;
+  modelo: string;
+  horizonte_min: number;
+  total: number;
+  itens: ItemDoHistoricoDePrevisoes[];
+};
+export const getPrevisaoDaSala = (salaId: number) =>
+  pedir<PrevisaoDaSala>(`/salas/${salaId}/previsao`);
+/** Previsões feitas (pela leitura de base) entre `inicio` e `fim`; as `limite` mais recentes. */
+export const getHistoricoDePrevisoes = (
+  sensorId: number,
+  inicio: string,
+  fim: string,
+  limite = 5000,
+) =>
+  pedir<HistoricoDePrevisoes>(
+    `/sensores/${sensorId}/previsoes?${new URLSearchParams({ inicio, fim, limite: String(limite) })}`,
+  );
+
 // Alertas (Contrato de API, 2.7). `leitura` é a leitura que abriu o alerta.
 export type SituacaoDoAlerta = 'pendente' | 'reconhecido' | 'encerrado';
 export type TipoDoDesvio =
@@ -319,12 +366,15 @@ export type TipoDoDesvio =
   | 'temperatura_acima'
   | 'umidade_abaixo'
   | 'umidade_acima';
+// Mudança brusca de temperatura (AP3): aparece aqui e nos relatórios, sem notificação.
+export type TipoDeMudanca = 'temperatura_subindo' | 'temperatura_caindo';
+export type TipoDoAlerta = TipoDoDesvio | TipoDeMudanca;
 export type Alerta = {
   id: number;
   sala_id: number;
   sala_nome: string;
   sensor_id: number;
-  tipo: TipoDoDesvio;
+  tipo: TipoDoAlerta;
   situacao: SituacaoDoAlerta;
   data_hora: string;
   leitura: { temperatura: number; umidade: number; data_hora: string };

@@ -9,7 +9,7 @@ from enum import Enum
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from alertas.models import Alerta
+from alertas.models import TIPOS_DE_MUDANCA, Alerta
 from notificacoes.canais import CanalEmail, CanalNotificacao, CanalTelegram
 from notificacoes.models import (
     CanalDoUsuario,
@@ -234,6 +234,9 @@ class NotificacaoService:
         self.canais = canais
 
     def alerta_aberto(self, alerta: Alerta, sessao: Session) -> None:
+        # Mudança brusca (AP3) só aparece no painel e nos relatórios: não é notificada.
+        if alerta.tipo in TIPOS_DE_MUDANCA:
+            return
         ativos = sessao.scalars(
             select(CanalDoUsuario)
             .where(CanalDoUsuario.ativo)

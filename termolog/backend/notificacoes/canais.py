@@ -23,6 +23,8 @@ DESVIOS = {
     "temperatura_abaixo": "Temperatura abaixo da faixa",
     "umidade_acima": "Umidade acima da faixa",
     "umidade_abaixo": "Umidade abaixo da faixa",
+    "temperatura_subindo": "Temperatura subindo rápido",
+    "temperatura_caindo": "Temperatura caindo rápido",
 }
 
 

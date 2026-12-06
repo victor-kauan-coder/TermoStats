@@ -161,6 +161,8 @@ TIPOS_DE_ALERTA = {
     "temperatura_acima": "Temperatura acima da faixa",
     "umidade_abaixo": "Umidade abaixo da faixa",
     "umidade_acima": "Umidade acima da faixa",
+    "temperatura_subindo": "Temperatura subindo rápido",
+    "temperatura_caindo": "Temperatura caindo rápido",
 }
 SITUACOES_DO_ALERTA = {
     "pendente": "Pendente",

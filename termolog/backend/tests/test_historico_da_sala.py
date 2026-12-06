@@ -146,6 +146,8 @@ def test_sala_sem_faixa_volta_com_os_limites_nulos(client, sessao):
 @pytest.mark.parametrize(
     ("periodo", "intervalo_s", "pontos", "janela"),
     [
+        ("hora", 60, 60, timedelta(hours=1)),
+        ("seis_horas", 120, 180, timedelta(hours=6)),
         ("dia", 300, 288, timedelta(days=1)),
         ("semana", 3600, 168, timedelta(days=7)),
         ("mes", 14400, 180, timedelta(days=30)),
@@ -205,6 +207,8 @@ def test_quantidade_de_pontos_e_limitada_em_qualquer_periodo(
 @pytest.mark.parametrize(
     ("periodo", "limite"),
     [
+        ("hora", timedelta(hours=1)),
+        ("seis_horas", timedelta(hours=6)),
         ("dia", timedelta(days=1)),
         ("semana", timedelta(days=7)),
         ("mes", timedelta(days=30)),

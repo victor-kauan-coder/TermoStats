@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.orm import Session
 
-from alertas.models import Situacao, TipoDoDesvio
+from alertas.models import Situacao, TipoDoAlerta
 from alertas.service import AlertaNaoEncontrado, AlertaService
 from alertas.situacoes import TransicaoInvalida
 from auth.router import sessao_autenticada, usuario_logado
@@ -34,7 +34,7 @@ class AlertaResposta(BaseModel):
     sala_id: int
     sala_nome: str = Field(validation_alias=AliasPath("sala", "nome"))
     sensor_id: int
-    tipo: TipoDoDesvio
+    tipo: TipoDoAlerta
     situacao: Situacao
     data_hora: datetime
     # Leitura que abriu o alerta.
