@@ -1,6 +1,6 @@
 % =====================================================================
 %  Capítulo 5 — Conectividade e conjunto de dados (existe a partir da AP2)
-%  Versão 2026.2-AP2 (17/10/2026)
+%  Versão 2026.2-AP2 (17/10/2026), atualizada na AP3 (06/12/2026)
 % =====================================================================
 \chapter{Conectividade e conjunto de dados}
 \label{cap:conectividade}
@@ -21,6 +21,145 @@ atualizada}, corrigida pelo que a equipe aprendeu depois, e não colar a
 versão entregue. Uma decisão que mudou é informação; diga quando e por
 quê ela mudou.
 \end{orientacao}
+
+Na AP3, o rádio do produto deixou de ser proposta. As duas primeiras
+seções deste capítulo mostram o enlace LoRa e o nó central medidos nas
+coletas, e as coletas que formaram o conjunto de dados deste ciclo. As
+seções seguintes são as da AP2, mantidas como histórico, com a matriz de
+decisão, a campanha de 24/10 e o seu conjunto de dados. Os números de
+comunicação da AP2 são do nó da campanha, com WiFi e MQTT, e não se
+comparam com os da AP3.
+
+% ---------------------------------------------------------------------
+\section{O enlace do produto: LoRa e nó central}
+\label{sec:lora}
+\rubricaFuncionalidade
+
+O caminho de cada leitura, nas duas coletas, foi o do produto: rajada no
+nó de borda, pacote LoRa de 12 bytes, confirmação do nó central, fila na
+\emph{flash}, lote por HTTPS e gravação no banco. Três logs independentes
+contam a mesma leitura: a linha \texttt{[C]} do nó de borda, a linha
+\texttt{[R]} do nó central e a linha no banco, exportada pela API
+(\texttt{integracao/importar\_api.py}). O \texttt{pipeline/resumo\_coleta.py}
+lê os três e produz a Tabela~\ref{tab:lora}.
+
+\begin{table}[H]
+\centering
+\caption{Enlace LoRa e entrega ao servidor, medidos nas duas coletas}
+\label{tab:lora}
+\footnotesize
+\begin{tabular}{@{}L{6.4cm}R{3.4cm}R{3.4cm}@{}}
+\toprule
+\textbf{Medida} & \textbf{Coleta 1 (30/11)} & \textbf{Coleta 2 (05/12)} \\
+\midrule
+Janelas registradas no nó de borda (\texttt{[C]}) & 733 & 618 \\
+Janelas que precisaram de 2ª tentativa & 9 (1,2\,\%) & 13 (2,1\,\%) \\
+Janelas sem confirmação depois das 3 tentativas & \textbf{0} & \textbf{0} \\
+Pacotes recebidos no nó central (\texttt{[R]}) & 737 & 642 \\
+Reenvios reconhecidos pela \texttt{seq} e descartados & 4 & 10 \\
+RSSI no nó central: mediana / p10 / mínimo (dBm) & $-45$ / $-46$ / $-59$ & $-49$ / $-54$ / $-66$ \\
+SNR no nó central: mediana / p10 / mínimo (dB) & 9,5 / 9,0 / 8,5 & 9,8 / 9,2 / 7,8 \\
+Leituras sem hora do NTP & 0 & 0 \\
+Lotes confirmados pela API & 736 & 12 \\
+Leituras aceitas / recusadas pela API & 877 / \textbf{0} & 636 / \textbf{0} \\
+Maior lote (fila esvaziada de uma vez) & 93 leituras & 100 leituras \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com o \texttt{pipeline/resumo\_coleta.py} sobre \texttt{dados/coleta\_ap3*/logs/} e \texttt{saida/leituras.csv}; saída em \texttt{saida/resumo\_coleta.txt}. O log serial tem buracos quando o computador suspendeu (Seção~\ref{sec:coletas}); por isso, o banco tem mais leituras que o log.}
+\end{table}
+
+O que a tabela mostra:
+
+\begin{itemize}
+  \item \textbf{Nenhuma leitura se perdeu no rádio.} Em 1351 janelas, 22
+    (1,6\,\%) precisaram de uma segunda tentativa, e todas foram
+    confirmadas na segunda. Em 14 delas, o pacote tinha chegado e só a
+    confirmação se perdeu: o nó central reconheceu o reenvio pela
+    \texttt{seq} e não gravou a leitura duas vezes.
+  \item \textbf{O enlace tem folga.} Com SF7 e \SI{125}{\kilo\hertz} (o
+    padrão da biblioteca), o SX1276 decodifica até cerca de $-7{,}5$\,dB
+    de SNR; o pior pacote das coletas chegou com +7,8\,dB, mais de
+    \SI{15}{\deci\bel} acima disso. A margem permite subir o fator de
+    espalhamento quando o nó de borda for para um freezer ou para outra
+    sala, o caso que o LoRa foi escolhido para cobrir (\DP{8}).
+  \item \textbf{A fila do nó central funcionou com a API fora do ar.} Na
+    coleta 2, a API ficou desligada as 10,5 horas: as leituras ficaram na
+    \emph{flash} do nó central e foram entregues quando o servidor subiu,
+    em 12 lotes de até 100 leituras, todas aceitas. Na coleta 1, o
+    computador suspendeu duas vezes, a API caiu junto, e o nó central
+    entregou depois um lote de 50 e um de 93 leituras. A hora de cada
+    leitura é a do recebimento no nó central, e por isso elas entraram com
+    a hora da medição, sem buraco na série.
+\end{itemize}
+
+Os nós estavam na mesma sala, ligados ao mesmo computador. O enlace
+através de paredes, ou de dentro de um freezer, ainda precisa ser medido
+no local de instalação, com o mesmo log \texttt{[R]}.
+
+% ---------------------------------------------------------------------
+\section{As coletas da AP3}
+\label{sec:coletas}
+\rubricaRobustez
+
+As duas coletas usaram o mesmo nó de borda (sensor 1 da \enquote{Sala
+teste}), no modo de teste a \SI{60}{\second}, com o \emph{firmware} do
+\emph{commit} \texttt{b87328f}, alimentado pelo USB. Os logs seriais das
+duas placas foram gravados com a hora do computador
+(\texttt{gravador/serial\_log.py}). Cada liga e desliga do
+ar-condicionado foi anotado na hora com o \texttt{gravador/evento.py}, que
+grava o instante e o erro estimado da anotação. O registro completo, com
+os eventos, está no Apêndice~\ref{ap:campanha}.
+
+\begin{table}[H]
+\centering
+\caption{Ficha das duas coletas da AP3}
+\label{tab:coletas}
+\footnotesize
+\begin{tabular}{@{}L{5.0cm}L{4.4cm}L{4.4cm}@{}}
+\toprule
+\textbf{Item} & \textbf{Coleta 1} & \textbf{Coleta 2} \\
+\midrule
+Janela & 30/11 18:54 a 01/12 09:21 (14,5\,h) & 05/12 14:01 a 06/12 00:29 (10,5\,h) \\
+Pasta & \texttt{dados/coleta\_ap3} & \texttt{dados/coleta\_ap3\_2} \\
+Leituras na série limpa & 877 & 636 \\
+Passo mediano entre leituras & \SI{59}{\second} & \SI{59}{\second} \\
+Completude (leituras / esperadas a \SI{59,4}{\second}) & 877 / 877 = \textbf{100\,\%} & 636 / 635 = \textbf{100\,\%} \\
+Lacunas maiores que \SI{90}{\second} & \textbf{0} & \textbf{0} \\
+Faixa de temperatura medida & 21,1 a \SI{29,4}{\celsius} & 21,9 a \SI{30,4}{\celsius} \\
+Eventos anotados & 3 (desligado, religado, desligado) & 11 (6 ligado, 5 desligado) \\
+Erro da hora anotada & \SI{50}{\second} nos dois primeiros; 0 no terceiro & 0 em todos \\
+Ciclo do compressor visível & sim: $\pm$\SI{0,7}{\celsius} a cada $\approx$\SI{10}{\minute} & não \\
+Reinícios do nó de borda & 0 (\texttt{boot} = 2 em todas as janelas) & só entre 14:04 e 14:06 (\texttt{boot} de 8 para 12); depois, nenhum \\
+API durante a coleta & no ar, salvo duas suspensões do computador & desligada; entregue pela fila às 00:26 \\
+\emph{Hash} SHA-256 de \texttt{leituras.csv} & \texttt{1c94f70b\ldots} & \texttt{05dbb731\ldots} \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com o \texttt{pipeline/resumo\_coleta.py} e as análises em \texttt{dados/coleta\_ap3*/}. O \emph{hash} é o do arquivo com fim de linha LF, como está no Git; gerado no Windows, com CRLF, o mesmo conteúdo dá \texttt{a215f873\ldots} e \texttt{81eca385\ldots}, os valores citados nas análises.}
+\end{table}
+
+\noindent\textbf{Qualidade do conjunto.} Em relação à campanha da AP2, a
+diferença é de ordem de grandeza: a completude foi de 60,6\,\% para
+100\,\%, e a maior lacuna, de \SI{570}{\second} para nenhuma acima de
+\SI{90}{\second}. As causas estão no produto: o nó de borda não depende de
+WiFi nem de \emph{broker}, e o nó central guarda o que não conseguiu
+entregar. Nenhuma das 1351 rajadas teve amostra inválida do DHT22, contra
+4,0\,\% de leituras sem temperatura na campanha da AP2, que lia uma
+amostra só.
+
+\noindent\textbf{A suspensão do computador.} Na coleta 1, o computador que
+gravava os logs e rodava a API suspendeu duas vezes (de 00:37 a 01:27 e de
+04:27 a 06:00), e na coleta 2, uma (de 22:46 a 22:51). As placas
+continuaram ligadas pelo USB. O que se perdeu foram só as linhas de log
+desses intervalos; a série não perdeu nada, porque o nó central guardou as
+leituras e as entregou na volta. É por isso que o banco tem 877 leituras e
+o log do nó de borda, 733 janelas. Os testes que leem o log (tempo acordado,
+enlace) usam as janelas registradas; os que leem a série usam o banco.
+
+\noindent\textbf{Limites do conjunto.} São 25 horas de uma sala, um sensor
+e um tipo de evento. As coletas servem para calibrar e testar um detector
+de liga e desliga do ar-condicionado, e para medir a previsão nesse
+cenário, mas não para treinar um modelo que generalize para outras salas
+(\DP{17}).
 
 % ---------------------------------------------------------------------
 \section{Tecnologia de comunicação}
@@ -54,6 +193,10 @@ com a condição em que ela deixaria de valer, vem logo depois, na
 \DP{8}. Em uma frase: LoRa entre os nós de borda e o nó central do
 produto, quando o módulo chegar; WiFi com MQTT para o nó desta campanha,
 na tomada e perto do roteador, porque era o rádio disponível.
+
+\noindent\textbf{Na AP3, o módulo chegou e a escolha foi confirmada}: o
+produto roda com LoRa entre os nós (Seção~\ref{sec:lora}), sem nenhuma
+leitura perdida no rádio nas duas coletas.
 
 {\scriptsize \setlength{\tabcolsep}{3pt}
 \begin{longtable}{@{}L{2.3cm}L{2.9cm}C{1.45cm}C{1.45cm}C{1.55cm}C{1.55cm}L{2.6cm}@{}}
@@ -147,7 +290,9 @@ servidor de rede (TTN $\rightarrow$ HiveMQ $\rightarrow$ gravador) é o
 mesmo da Aula~14.
 \end{orientacao}
 
-\begin{decisao}{Tecnologia de comunicação}
+% A DP-8 é a primeira caixa deste capítulo; as do Cap. 3 vão até a DP-18.
+\setcounter{decisao}{7}
+\begin{decisao}{Tecnologia de comunicação (revista na AP3)}
 \alternativas{WiFi, BLE, ESP-NOW (o rádio WiFi do ESP32 sem roteador nem
   associação, ponto a ponto \cite{zbotic2025espnow}), LoRa/LoRaWAN e
   NB-IoT/LTE-M.}
@@ -196,7 +341,16 @@ mesmo da Aula~14.
   nós de um estabelecimento ficassem na mesma sala do nó central, a no
   máximo \SI{8}{\metre} e uma parede: aí o ESP-NOW serviria, com 0\,\% de
   perda medida e com o rádio que o ESP32 já tem. O WiFi da campanha só se
-  sustenta com o nó na tomada e perto do roteador.}
+  sustenta com o nó na tomada e perto do roteador.
+  \textbf{Revisão na AP3.} O módulo chegou, e o produto passou a usar o
+  LoRa do \emph{firmware} do TermoLOG, com pacote binário de 12 bytes (e
+  não o JSON de 73), confirmação e até três tentativas. Nas duas coletas,
+  1351 janelas, nenhuma leitura perdida no rádio, 1,6\,\% de segundas
+  tentativas, RSSI mediano de $-45$ e \SI{-49}{dBm} e SNR mínimo de
+  +7,8\,dB (Tabela~\ref{tab:lora}). Os 12 bytes ficam
+  \SI{41}{\milli\second} no ar em SF7, e o rádio soma menos de
+  \SI{0,6}{\mAh}/dia ao nó de borda (Apêndice~\ref{ap:energia}). MQTT e
+  \emph{broker} saíram do produto.}
 \end{decisao}
 
 \begin{exemploguia}
@@ -873,7 +1027,7 @@ derivado (e, nesse caso, qual \emph{script} gera um a partir do outro).
 \noindent Arquivo: \texttt{dados/campanha\_24-10-26/mensagens.csv}, o
 bruto do gravador, sem nenhuma edição e sem versão limpa \quad Tamanho:
 261\,kB \quad Linhas: \num{2597} mais o cabeçalho \quad \emph{Commit}:
-o da entrega, marcado com a \emph{tag} \texttt{ap2} (Seção~\ref{sec:repositorio}),
+o da entrega, marcado com a \emph{tag} \texttt{ap2} (Seção~\ref{sec:repositorio-ap2}),
 com o arquivo idêntico ao do \texttt{7b4482e} (branch \texttt{lab3}),
 onde foi gravado. Na mesma pasta estão a saída
 do \texttt{qualidade.py}, o gráfico da Figura~\ref{fig:resultado}

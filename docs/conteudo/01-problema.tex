@@ -68,10 +68,24 @@ responsáveis \enquote{pelo celular}. Ao considerar os aspectos de
 infraestrutura, capacidade e limitação dos sensores disponíveis, a
 equipe percebeu que o envio remoto pressupõe um nó de borda que já
 funcione de forma confiável isoladamente --- e foi isso que o primeiro
-ciclo (AP1) construiu. Este segundo ciclo responde à outra metade da
-pergunta: o envio das leituras a um ponto central por uma
-infraestrutura de comunicação, e a formação, a partir delas, do
-conjunto de dados do projeto.
+ciclo (AP1) construiu. O segundo ciclo (AP2) levou as leituras a um ponto
+central e formou o primeiro conjunto de dados.
+
+Este terceiro ciclo fecha a pergunta e acrescenta a parte de
+inteligência. O aviso pelo celular, que a proposta inicial pedia, passa a
+existir: o servidor notifica por Telegram e e-mail quando a sala sai da
+faixa. Além disso, o sistema passa a \textbf{reconhecer} o que está
+acontecendo na sala --- se a temperatura está estável, subindo rápido ou
+caindo rápido --- e a \textbf{prever} a temperatura de daqui a 30
+minutos. A pergunta, refinada para o ciclo, fica assim:
+
+\begin{quote}
+\textbf{Como podemos} reconhecer, a partir das próprias leituras de uma
+sala, que a temperatura começou a mudar de forma brusca, e estimar para
+onde ela vai, \textbf{para} os responsáveis por ambientes críticos
+\textbf{de modo que} eles saibam de uma falha de climatização enquanto
+ela acontece, e não só quando a sala já saiu da faixa\textbf{?}
+\end{quote}
 
 \section{Quem usa o sistema, e o que muda para essa pessoa}
 
@@ -93,9 +107,15 @@ Sua necessidade central não é visualizar um gráfico bonito: é poder
 garantir, a qualquer momento e sem correria na véspera de uma
 fiscalização, que a fórmula manipulada seguiu a faixa de temperatura
 exigida. Hoje isso depende de ela lembrar de checar o termômetro doze
-vezes por dia; com o sistema instalado, a sinalização de desvio deixa
-de depender da sua ronda e passa a ser automática e imediata, no
-próprio ambiente.
+vezes por dia. Com o sistema instalado, a saída de faixa chega a ela por
+Telegram e e-mail, onde ela estiver. O registro fica no servidor, sem
+poder ser alterado, e vira relatório em PDF ou planilha para a
+fiscalização. Com este ciclo, ela também é avisada no painel quando a
+temperatura começa a subir rápido, por exemplo quando o ar-condicionado
+desliga, cerca de nove minutos depois do início da subida. Nesse
+momento, a sala mudou cerca de 2,5 dos 5 a \SI{7}{\celsius} que o evento
+leva: o aviso diz o que está acontecendo no meio da subida, e não só
+depois de a sala já estar fora da faixa.
 
 \section{Onde o nó fica, e onde está a internet}
 \label{sec:local}
@@ -159,6 +179,19 @@ A farmácia ficou de fora porque o acesso às áreas monitoradas é
 restrito: testar lá exigiria sanitização do equipamento e permissão dos
 proprietários, que não havia como obter dentro do prazo do ciclo.
 
+\noindent\textbf{Na AP3.} O produto passou a usar o rádio previsto desde
+a AP1: os nós de borda falam LoRa, em \SI{915}{\mega\hertz}, com um nó
+central na tomada, e só o nó central usa o WiFi do estabelecimento. Com
+isso, o requisito de alcance deixa de depender da distância até o
+roteador e passa a ser a distância até o nó central, que o LoRa cobre com
+folga (Seção~\ref{sec:lora}). As duas coletas deste ciclo
+(Seção~\ref{sec:coletas}) também \textbf{não foram feitas na farmácia},
+pelo mesmo motivo de acesso. Elas foram feitas num cômodo com
+ar-condicionado usado como sala de teste, com os dois nós ligados por USB
+ao mesmo computador, que também rodava o servidor. O fenômeno é o mesmo
+da AP2, o liga e desliga do ar-condicionado, agora com 14 eventos
+anotados em vez de um, e com o compressor ciclando em uma das coletas.
+
 \section{Escopo deste ciclo}
 
 \begin{orientacao}
@@ -169,55 +202,47 @@ não entregar nem o que disse que faria.
 
 \noindent\textbf{Está neste ciclo (\moduloDoCiclo):}
 \begin{itemize}
-  \item integração do nó da AP1 (ESP32~+~DHT22, filtragem e alarme local) a
-    uma infraestrutura de comunicação, com a tecnologia escolhida e
-    justificada na Seção~\ref{sec:tecnologia};
-  \item publicação de cada leitura em um \emph{broker} MQTT, segundo um
-    contrato de dados e de tópicos documentado
-    (Seções~\ref{sec:contrato-dados} e~\ref{sec:topicos});
-  \item registro persistente das leituras por um gravador, que forma o
-    conjunto de dados do projeto --- o registro que a AP1 adiou para
-    nascer já associado ao dado que trafega pela rede;
-  \item uma campanha de coleta com o nó operando sem ninguém olhando,
-    e a medição da qualidade do conjunto formado
-    (Seções~\ref{sec:campanha} a~\ref{sec:dataset});
-  \item a medição do custo real do rádio, que substitui a estimativa do
-    orçamento de energia da AP1 (Seção~\ref{sec:custo-radio});
-  \item a avaliação, em bancada, dos dois rádios do próprio ESP32 (ESP-NOW
-    e BLE) nas mesmas distâncias e obstáculos, como alternativa ao LoRa
-    enquanto o módulo comprado pela equipe não chegava; o resultado
-    sustenta a escolha da Seção~\ref{sec:tecnologia};
+  \item o \textbf{sistema completo do produto}, que na AP2 existia só em
+    partes: o nó de borda com LoRa e \emph{deep sleep}, o nó central com
+    fila na \emph{flash}, o servidor com a regra de faixa e a notificação
+    por Telegram e e-mail, e o painel web (Cap.~\ref{cap:implementacao});
+  \item o filtro da AP1 levado ao nó do produto: mediana de cinco amostras
+    em rajada, sem a média exponencial (\DP{15});
+  \item um \textbf{pipeline de dados reprodutível}, da API do servidor à
+    série limpa, com \emph{hash} da entrada (Cap.~\ref{cap:modelo});
+  \item duas coletas contínuas a \SI{60}{\second} no modo de teste, com
+    14 eventos de liga e desliga do ar-condicionado anotados na hora
+    (Seção~\ref{sec:coletas});
+  \item a \textbf{detecção de mudança brusca}, que classifica cada leitura
+    como estável, subindo ou caindo: quatro detectores comparados, o limiar
+    escolhido numa grade de 45 combinações e validado por sessão inteira, e
+    o escolhido implantado no servidor como alerta do painel (\DP{18});
+  \item a \textbf{previsão da temperatura} 30 minutos à frente por um
+    modelo pré-treinado, comparada com duas referências, com os quatro
+    tamanhos do modelo medidos em erro e em custo (\DP{17});
+  \item a medição, no próprio chip, do tempo acordado, do enlace LoRa,
+    dos reinícios e da dispersão das amostras do sensor, e o plano de
+    operação e segurança (Seção~\ref{sec:operacao}).
 \end{itemize}
-
-\noindent As pendências herdadas da AP1 --- correção da alteração de
-faixa (\RF{02}), redução da latência do alarme (\RNF{02}),
-\emph{timeout} na leitura do sensor e log formal do \CT{04} --- estavam
-previstas para este ciclo, mas \textbf{não foram tratadas}: o trabalho
-do Módulo~2 foi para a comunicação, num \emph{firmware} separado do da
-AP1, e elas continuam abertas (Cap.~\ref{cap:conclusao}).
 
 \noindent\textbf{Não está neste ciclo, e por quê:}
 \begin{itemize}
-  \item \textbf{Treinamento e embarque de um modelo} --- é o objeto do
-    Módulo~3; este ciclo entrega o conjunto de dados que o alimenta;
-  \item \textbf{Notificação remota (aplicativo, push, WhatsApp) e
-    acionamento automático de climatização} --- continuam na visão de
-    produto de longo prazo; com a rede, passam a ser tecnicamente
-    possíveis, mas não cabem no prazo deste ciclo;
-  \item \textbf{Integração do nó ao painel central web e relatórios em
-    PDF/Excel para auditoria} --- o servidor do produto (API em FastAPI,
-    banco PostgreSQL com registros imutáveis e painel web com um card por
-    sala) foi construído em paralelo pela equipe. A placa ainda não fala
-    com ele, porque o nó central não existe em hardware
-    (Cap.~\ref{cap:arquitetura}): neste ciclo, o dado da placa termina no
-    gravador (Seção~\ref{sec:caminho}), e as leituras da campanha foram
-    levadas ao servidor por uma ponte que faz o papel do nó central
-    (Seção~\ref{sec:ponte}, \CT{16}). Relatórios em PDF/Excel continuam
-    fora do ciclo;
-  \item \textbf{Rede com vários nós} --- a campanha usa
-    um nó (\texttt{eq01-no02}); a escala para um nó por sala, com enlace
-    LoRa até um nó central, depende do módulo LoRa e fica para a AP3 em
-    diante.
+  \item \textbf{Inferência do modelo de previsão no ESP32} --- o modelo
+    pronto tem 8,7 milhões de parâmetros e cerca de \SI{35}{\mega\byte} de
+    pesos, perto de nove vezes a \emph{flash} inteira do ESP32. O nó de
+    borda passa 85\,\% do tempo dormindo no modo de teste (98,5\,\% em
+    produção) e só vê o próprio sensor. A inferência roda no servidor
+    (\DP{9}), e o Cap.~\ref{cap:modelo} mostra a conta;
+  \item \textbf{Treino de um modelo próprio} --- com uma sala só, um modelo
+    treinado aprenderia o comportamento térmico daquela sala, e não a
+    tarefa. A equipe usou um modelo pré-treinado em muitas séries e
+    calibrou só o limiar do detector, validando-o por sessão (\DP{17});
+  \item \textbf{Acionamento automático do ar-condicionado pelo modelo}
+    --- o controle por infravermelho continua no produto, pelo painel, mas a
+    previsão e o detector são só informativos. Um erro do modelo não pode
+    desligar o ar de uma sala com medicamentos;
+  \item \textbf{Rede com vários nós de borda e instalação na farmácia} ---
+    as coletas usaram um nó de borda e um nó central na sala de teste.
 \end{itemize}
 
 \section{Soluções existentes}
@@ -252,4 +277,8 @@ não compete em recursos de nuvem com essas
 soluções neste ciclo, mas parte de um custo por ponto de medição cerca
 de trinta vezes menor (cerca de vinte vezes, com o módulo LoRa do
 produto), o que muda o cálculo de viabilidade para
-farmácias de pequeno e médio porte.
+farmácias de pequeno e médio porte. Com este ciclo, ele passa a fazer o
+que nenhuma das soluções levantadas anuncia: reconhece, pela forma da
+curva, que a temperatura começou a mudar de forma brusca, e mostra no
+painel a temperatura prevista para os próximos 30 minutos, com uma faixa
+de incerteza.

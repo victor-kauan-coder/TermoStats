@@ -9,6 +9,12 @@ Documento de trabalho (não entra no relatório). Feito em 25/11/2026 sobre `ES2
 > - **A previsão não afeta o controle do AC** (correção de 30/11, à tarde). O controle por IR pelo painel continua como no TermoLOG. A previsão é só informativa. Os comandos registrados nunca entram no modelo e aparecem só como contexto descritivo, sem métrica por comando.
 > - Os números de linha das tabelas abaixo continuam os do `8b1ad35` **sem** os patches.
 
+**Revisto em 06/12** com as decisões das duas coletas (30/11 e 05/12) e do relatório final:
+- **DP-10 revista: duas tarefas.** Além da previsão de 30 min (regressão), o servidor **classifica cada leitura** como estável, subindo ou caindo (detecção de mudança brusca). Motivo: nas duas coletas, o Chronos-Bolt empata com a persistência (MAE 1,16 e 1,99 °C contra 1,03 e 2,07), porque o erro está nos 30 min depois de cada liga/desliga do ar, que nada na série antecipa.
+- **DP-18 (nova): detector = taxa de Theil-Sen dos últimos 15 min, alarme acima de 0,17 °C/min**, um por episódio, só no painel (não notifica). Comparado com Page-Hinkley, CUSUM e "surpresa" (`dados/coleta_ap3_2/deteccao-analise-3.md`). **Validação por sessão inteira** (`previsao/validacao_sessao.py`): calibrado na coleta 1, acertou 11/11 na coleta 2 sem alarme falso; calibrado na coleta 2, deu 32 alarmes falsos na coleta 1.
+- **Modelo do painel: Chronos-Bolt tiny** (o mesmo erro do base, 24 vezes menor, 6 a 8 vezes mais rápido).
+- Testes feitos e números estão no relatório (`docs/`, Caps. 5 a 8). Não executados: CT-01R a 600 s, CT-07R (corrente), latência da notificação cronometrada; CT-05R reprovado (o nó reinicia com o DHT22 solto).
+
 Pergunta: **ainda é preciso o firmware unificado da seção 3.1 do roteiro (AP1 + Lab 03)?**
 Resposta curta: **não nessa forma.** O firmware do `main` já é o firmware do produto e supera os dois em rede, fila, sono e relógio. O que falta para a AP3 é **acrescentar** peças a ele, não juntar dois firmwares. As decisões da equipe estão na seção 3 e as adaptações preparadas na seção 4.
 

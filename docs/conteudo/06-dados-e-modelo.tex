@@ -1,7 +1,7 @@
 % =====================================================================
-%  Capítulo 6 — Dados, modelo e inferência embarcada (só na AP3)
+%  Capítulo 6 — Dados, modelo e inferência (só na AP3)
 % =====================================================================
-\chapter{Pipeline de dados, modelo e inferência embarcada}
+\chapter{Pipeline de dados, modelo e inferência}
 \label{cap:modelo}
 \rubricaFuncionalidade
 
@@ -11,72 +11,511 @@ Ele documenta o projeto integrador de AIoT: do dado bruto ao modelo
 rodando no dispositivo restrito.
 \end{orientacao}
 
+Este capítulo segue o dado da sala até a decisão que aparece no painel.
+O sistema resolve duas tarefas (\DP{10}). A primeira é uma
+\textbf{classificação}: a cada leitura, a temperatura está estável,
+subindo rápido ou caindo rápido? É ela que avisa que o ar-condicionado
+desligou. A segunda é uma \textbf{regressão}: qual será a temperatura
+daqui a 30 minutos? As duas rodam no servidor (\DP{9}). A primeira tem um
+parâmetro calibrado com dados, validado de uma sessão para a outra; a
+segunda usa um modelo pré-treinado, sem treino com dados da sala
+(\DP{17}).
+
 \section{Pipeline de dados}
+\label{sec:pipeline}
 
-\begin{orientacao}
-Sincronização, rotulagem, janelamento e extração de características.
-Diga o tamanho da janela e a sobreposição, e justifique ambos pelo
-fenômeno que está sendo classificado --- não pelo que era o padrão da
-ferramenta.
-\end{orientacao}
+A Tabela~\ref{tab:pipeline} é a Ficha do Pipeline da Aula~15, preenchida
+com o que rodou: cada etapa, onde ela roda e o \emph{script} que a faz.
+Toda etapa offline lê arquivos e grava arquivos, e roda de novo com o
+mesmo resultado: refeita do zero, a grade de 45 combinações do detector
+reproduziu todos os valores da primeira execução.
 
-\section{Modelo e treinamento}
+{\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}L{2.2cm}L{2.4cm}L{5.4cm}L{4.0cm}@{}}
+\caption{Etapas do pipeline, onde cada uma roda e como}\label{tab:pipeline}\\
+\toprule
+\textbf{Etapa} & \textbf{Onde roda} & \textbf{O que faz} & \textbf{Código} \\
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l}{\footnotesize\itshape Tabela~\ref{tab:pipeline} --- continuação}\\
+\toprule
+\textbf{Etapa} & \textbf{Onde roda} & \textbf{O que faz} & \textbf{Código} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{@{}r}{\footnotesize\itshape continua na próxima página}\\
+\endfoot
+\bottomrule
+\endlastfoot
+Aquisição e filtro & nó de borda & rajada de 5 amostras, mediana, envio de 12 bytes (\DP{15}) & \texttt{no\_borda.ino} \\
+Sincronização & nó central & hora do NTP no recebimento; nenhuma leitura sem hora & \texttt{no\_central.ino} \\
+Armazenamento & servidor & leituras imutáveis no PostgreSQL & \texttt{termolog/backend} \\
+Exportação & offline & lê a API (paginada) e grava no formato do gravador da AP2 & \texttt{integracao/importar\_api.py} \\
+Limpeza & offline & descarta duplicata por (\texttt{id}, \texttt{ts}), lista os descartes, \textbf{nunca interpola} & \texttt{pipeline/limpar.py} \\
+Rotulagem & na hora, na sala & cada liga e desliga anotado com o instante e o erro estimado; vira o gabarito com a direção esperada (desligado $\rightarrow$ sobe; ligado $\rightarrow$ desce) & \texttt{gravador/evento.py} \\
+Janelamento & servidor e offline & detector: janela de \SI{15}{\minute} que desliza a cada leitura; previsão: contexto de \SI{1}{\hour} (offline) ou \SI{24}{\hour} (servidor) e alvo em $t + \SI{30}{\minute}$ & \texttt{alertas/mudanca.py}, \texttt{previsoes/serie.py} \\
+Característica & servidor e offline & detector: a taxa de Theil-Sen da janela; previsão: a série bruta de temperatura & idem \\
+Calibração & offline & grade de 45 combinações e escolha por sessão & \texttt{previsao/grade\_taxa.py}, \texttt{validacao\_sessao.py} \\
+Inferência & servidor & alerta de mudança a cada leitura; previsão a cada \SI{60}{\second} & \texttt{backend/alertas}, \texttt{backend/previsoes} \\
+Avaliação & offline & detecção por evento; erro da previsão contra as referências & \texttt{previsao/detectar.py}, \texttt{avaliar.py} \\
+\end{longtable}
+\vspace{-0.6\baselineskip}
+\fonte{Elaborada pela equipe.}
+}
 
-\begin{orientacao}
-Arquitetura, divisão treino/validação/teste (com a regra de separação:
-por tempo? por indivíduo? aleatória? a escolha muda tudo), métricas e
-matriz de confusão. Acurácia sozinha não descreve um classificador
-desbalanceado.
-\end{orientacao}
+\noindent\textbf{Por que a janela de 15 minutos.} A janela sai do
+fenômeno, e não de um padrão de ferramenta. Ela precisa ser mais curta que
+o evento e mais longa que o ruído que imita um evento:
+
+\begin{itemize}
+  \item um liga ou desliga do ar muda a temperatura de 5 a
+    \SI{7}{\celsius}, em subidas ou descidas de 15 a \SI{30}{\minute}: uma
+    janela de \SI{15}{\minute} cabe dentro do evento, e a inclinação
+    chega ao pico antes de o evento acabar;
+  \item o ciclo do compressor oscila $\pm$\SI{0,7}{\celsius} a cada
+    $\approx$\SI{10}{\minute}: uma janela de \SI{15}{\minute} pega mais
+    de um ciclo, e a subida e a descida se compensam em parte, deixando a
+    taxa em no máximo \SI{0,15}{\celsius\per\minute};
+  \item a \SI{60}{\second}, a janela tem 15 leituras; o Theil-Sen usa os
+    105 pares e é robusto aos degraus de \SI{0,1}{\celsius} do DHT22.
+\end{itemize}
+
+\noindent A sobreposição é total: a janela desliza uma leitura por vez,
+porque o alerta é decidido a cada leitura que chega. A grade mostrou o
+limite do outro lado: com \SI{30}{\minute}, a inclinação média de um
+evento não chega a um limiar alto, e o detector perde eventos
+(Tabela~\ref{tab:grade}).
+
+\noindent\textbf{Taxa de amostragem.} A \SI{60}{\second}, uma subida de
+\SI{6}{\minute} aparece com seis amostras. A \SI{600}{\second}, a taxa de
+produção, a janela de \SI{15}{\minute} teria duas leituras: em produção, o
+detector precisa de uma janela de \SI{60}{\minute} com 4 leituras, e o
+atraso cresce na mesma medida. Essa configuração está documentada, mas não
+foi avaliada, porque as coletas rodaram no modo de teste (\DP{11}).
+
+% ---------------------------------------------------------------------
+\section{Detecção de mudança brusca: modelo e calibração}
+\label{sec:deteccao}
+
+\noindent\textbf{A tarefa.} Cada leitura recebe uma de três classes:
+\emph{estável}, \emph{subindo} ou \emph{caindo}. O detector abre um
+alerta na leitura em que a classe deixa de ser \emph{estável}, ou troca de
+sentido. A avaliação é por evento anotado: o evento é \textbf{detectado}
+quando o primeiro alarme na direção certa chega até \SI{60}{\minute} depois
+dele (desde o instante menos o erro da anotação); o \textbf{atraso} é a
+diferença entre os dois; e todo alarme fora da janela de todos os eventos
+conta como \textbf{alarme fora de evento}. Um alarme na direção errada não
+conta como detecção.
+
+\noindent\textbf{Os quatro candidatos.} Todos usam só o passado de cada
+instante (\texttt{previsao/detectar.py}). Rodaram com os mesmos dados e o
+mesmo critério nas duas coletas (Tabela~\ref{tab:detectores}).
 
 \begin{table}[H]
 \centering
-\caption{Desempenho do modelo por classe}
-\label{tab:metricas}
+\caption{Os quatro detectores nas duas coletas (14 eventos)}
+\label{tab:detectores}
 \footnotesize
-\begin{tabular}{@{}L{4.0cm}R{2.6cm}R{2.6cm}R{2.6cm}R{2.0cm}@{}}
+\begin{tabular}{@{}L{4.2cm}C{2.6cm}C{2.6cm}C{2.2cm}C{2.0cm}@{}}
 \toprule
-\textbf{Classe} & \textbf{Precisão} & \textbf{Revocação} & \textbf{F1} & \textbf{Amostras} \\
+\textbf{Detector} & \textbf{Coleta 1 (3 eventos, com compressor)} & \textbf{Coleta 2 (11 eventos)} & \textbf{Fora de evento (c1 + c2)} & \textbf{Atraso} \\
 \midrule
-\ldots & 0,00 & 0,00 & 0,00 & 0 \\
+\textbf{Taxa, 0,17\,\si{\celsius\per\minute}, 15 min} & \textbf{3/3} & \textbf{11/11} & \textbf{0 + 0} & \textbf{9,0 min} \\
+Taxa, 0,05\,\si{\celsius\per\minute}, 15 min & 3/3 & 11/11 & 32 + 0 & 6,7 min \\
+Page-Hinkley ($\delta = 1$, $\lambda = 5$) & 3/3 & 11/11 & 1 + 1 & $\approx$12 min \\
+Surpresa (persistência, p10--p90) & 2/3 & 5/8 avaliáveis & 21 + 2 & 5 a 26 min \\
+CUSUM ($\mu_0 = \SI{23}{\celsius}$) & 2/3 & 5/11 & 84 + 130 & 10 a 19 min \\
 \bottomrule
 \end{tabular}
-\fonte{Elaborada pela equipe.}
+\fonte{Elaborada pela equipe, com \texttt{previsao/detectar.py}; análises em \texttt{dados/coleta\_ap3/deteccao-analise-1.md} e \texttt{dados/coleta\_ap3\_2/deteccao-analise-2.md} e \texttt{-3.md}. Atraso mediano, ou faixa quando a amostra é pequena; detecção sempre conferida na direção certa.}
 \end{table}
 
-\section{Otimização para o dispositivo restrito}
+\begin{itemize}
+  \item O \textbf{CUSUM} contra a média da faixa mede a distância até
+    \SI{23}{\celsius}, e não a mudança: com a sala acima de
+    \SI{24}{\celsius}, ele alarma sem parar, e marcou \enquote{sobe} até nos
+    eventos de ar ligado.
+  \item A \textbf{surpresa} (a leitura cai fora da faixa prevista 30
+    minutos antes) herda o erro da persistência: com a temperatura mudando
+    o tempo todo, a faixa fica larga e o alarme sai tarde ou não sai.
+  \item O \textbf{Page-Hinkley} \cite{page1954}, um CUSUM que compara cada
+    leitura com a média desde o último alarme, acertou os 14 eventos, com
+    dois alarmes fora de evento. Os dois coincidem com mudanças reais que
+    não foram anotadas (uma subida de 26,8 para \SI{28,3}{\celsius} às 07:47
+    da coleta 1, com a umidade subindo junto), mas contam como erro, porque
+    não há registro que os explique.
+  \item A \textbf{taxa de Theil-Sen} é a mais rápida. Com o limiar baixo,
+    porém, ela confunde o ciclo do compressor com um evento.
+\end{itemize}
 
-\begin{orientacao}
-Quantização, \emph{pruning} ou destilação: o que foi aplicado, e quanto
-custou em acurácia. A tabela abaixo é o coração da \rotuloAP\ ---
-ela mostra o preço de cada grama de memória economizada
-\cite{warden2019}.
-\end{orientacao}
+\noindent\textbf{O parâmetro aprendido com os dados.} O detector escolhido
+tem três parâmetros: limiar, janela e persistência (quantas leituras
+seguidas acima do limiar). A grade testou 45 combinações nas duas coletas
+(Tabela~\ref{tab:grade}).
+
+\begin{table}[H]
+\centering
+\caption{Grade de parâmetros da taxa (seleção das 45 combinações, persistência de 1)}
+\label{tab:grade}
+\footnotesize
+\begin{tabular}{@{}C{2.2cm}C{1.6cm}C{2.0cm}C{2.0cm}C{2.8cm}C{2.4cm}@{}}
+\toprule
+\textbf{Limiar (\si{\celsius\per\minute})} & \textbf{Janela} & \textbf{Coleta 1} & \textbf{Coleta 2} & \textbf{Fora de evento (c1 + c2)} & \textbf{Atraso mediano} \\
+\midrule
+0,05 & 15 min & 3/3 & 11/11 & 32 + 0 & 6,7 min \\
+0,05 & 30 min & 3/3 & 11/11 & 5 + 0 & 12,3 min \\
+0,10 & 15 min & 3/3 & 11/11 & 11 + 0 & 7,4 min \\
+0,10 & 30 min & 3/3 & 11/11 & 0 + 0 & 14,8 min \\
+0,15 & 15 min & 3/3 & 11/11 & 2 + 0 & 8,7 min \\
+0,15 & 20 min & 3/3 & 11/11 & 0 + 0 & 11,1 min \\
+\textbf{0,17} & \textbf{15 min} & \textbf{3/3} & \textbf{11/11} & \textbf{0 + 0} & \textbf{9,0 min} \\
+0,20 & 15 min & 3/3 & 11/11 & 0 + 0 & 9,9 min \\
+0,17 & 30 min & 2/3 & 3/11 & 0 + 0 & 17,8 min \\
+0,20 & 20 min & 2/3 & 9/11 & 0 + 0 & 12,9 min \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com \texttt{previsao/grade\_taxa.py}; grade completa em \texttt{dados/coleta\_ap3\_2/saida/grade\_taxa.csv}. A persistência de 3 ou 5 leituras quase não reduziu os alarmes falsos e somou cerca de \SI{2}{\minute} de atraso por leitura exigida.}
+\end{table}
+
+\noindent\textbf{Validação por sessão inteira.} Escolher o limiar olhando
+as duas coletas e depois avaliá-lo nelas mesmas seria sobreajuste: o
+número publicado sairia dos dados usados para escolher. Por isso, cada
+coleta foi tratada como uma \textbf{sessão inteira}, como se faz ao deixar
+um indivíduo de fora em classificação de comportamento
+\cite{arablouei2023}. Em cada rodada, o parâmetro é escolhido só com uma
+sessão e testado na outra, uma vez, sem voltar atrás. A regra de escolha
+foi fixada antes de olhar o teste: mais eventos detectados na direção
+certa, depois menos alarmes fora de evento, depois menor atraso, todos na
+sessão de calibração. As sessões são de dias diferentes (30/11 e 05/12), e
+nada é embaralhado.
+
+\begin{table}[H]
+\centering
+\caption{Validação do detector por sessão inteira: calibra numa coleta, testa na outra}
+\label{tab:validacao-sessao}
+\footnotesize
+\begin{tabular}{@{}L{3.4cm}L{3.0cm}L{3.6cm}L{3.8cm}@{}}
+\toprule
+\textbf{Sessão de calibração} & \textbf{Parâmetro escolhido} & \textbf{Na calibração} & \textbf{Na sessão de teste} \\
+\midrule
+Coleta 1 (com o ciclo do compressor) & 0,17\,\si{\celsius\per\minute}, 15 min, persistência 1 & 3/3, 0 fora de evento, atraso 8,9 min & \textbf{11/11, 0 fora de evento, atraso 9,0 min} \\
+Coleta 2 (sem o ciclo) & 0,05\,\si{\celsius\per\minute}, 15 min, persistência 1 & 11/11, 0 fora de evento, atraso 6,4 min & 3/3, \textbf{32 fora de evento} (2,2 por hora), atraso 7,0 min \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com \texttt{previsao/validacao\_sessao.py}; saída em \texttt{dados/coleta\_ap3\_2/saida/validacao\_sessao.txt}.}
+\end{table}
+
+As duas rodadas dizem coisas diferentes, e as duas são úteis:
+
+\begin{itemize}
+  \item \textbf{Calibrado na sessão difícil, o detector generaliza.} O
+    limiar escolhido só com a coleta 1, a que tem o compressor ciclando,
+    acertou os 11 eventos da coleta 2, na direção certa, sem nenhum alarme
+    falso, com o mesmo atraso da calibração. É o número que a equipe
+    publica para o detector implantado.
+  \item \textbf{Calibrado na sessão fácil, ele não generaliza.} Sem o
+    compressor na calibração, a regra escolhe o limiar mais sensível
+    (\SI{0,05}{\celsius\per\minute}), que na outra sessão dá 2,2 alarmes
+    falsos por hora. A lição vale para a operação: a sessão de calibração
+    precisa conter a interferência mais difícil do local, e não só os
+    eventos (Seção~\ref{sec:operacao}).
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Desempenho do detector implantado por classe, na sessão de teste (coleta 2)}
+\label{tab:metricas}
+\footnotesize
+\begin{tabular}{@{}L{4.0cm}R{2.2cm}R{2.2cm}R{1.6cm}R{2.0cm}R{2.0cm}@{}}
+\toprule
+\textbf{Classe} & \textbf{Precisão} & \textbf{Revocação} & \textbf{F1} & \textbf{Eventos} & \textbf{Atraso mediano} \\
+\midrule
+Subindo (ar desligado) & 1,00 & 1,00 & 1,00 & 5 & 9,0 min \\
+Caindo (ar ligado) & 1,00 & 1,00 & 1,00 & 6 & 8,9 min \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, a partir de \texttt{dados/coleta\_ap3\_2/saida/deteccao\_taxa017/alarmes.csv}. Precisão = alarmes da classe que caíram num evento da mesma classe sobre todos os alarmes da classe; revocação = eventos da classe detectados na direção certa sobre os eventos da classe. A classe \emph{estável} não tem evento próprio: o erro dela aparece como alarme fora de evento, e foram zero em 10,5 horas.}
+\end{table}
+
+\noindent\textbf{Por que precisão e revocação, e não acurácia.} Quase todas
+as leituras são \emph{estáveis}. Um detector que nunca alarma teria
+acurácia por leitura acima de 90\,\% e não serviria para nada. O erro mais
+caro é perder um ar desligado (revocação); o segundo é o alarme falso, que
+ensina o usuário a ignorar o painel (precisão e alarmes fora de evento por
+hora).
+
+\noindent\textbf{Ressalvas.} São 14 eventos de um tipo só (liga e desliga do
+ar), numa sala. Dois alarmes saíram com a taxa em 0,173 e
+\SI{0,175}{\celsius\per\minute}, logo acima do limiar: um aparelho mais
+fraco ou uma sala maior pode deixar um evento abaixo de 0,17. Na grade, o
+limiar de 0,15 com janela de \SI{20}{\minute} também acertou tudo, com mais
+margem e \SI{2}{\minute} a mais de atraso, e é o primeiro candidato se o
+0,17 perder eventos numa sala nova.
+
+% ---------------------------------------------------------------------
+\section{Previsão da temperatura}
+\label{sec:previsao}
+
+\noindent\textbf{Protocolo.} Cada leitura é uma origem de previsão. O
+contexto é a última hora de leituras, montado pela mesma função do
+servidor (\texttt{preparar\_entrada}); o alvo é a leitura medida 30
+minutos depois, nunca interpolada. Os modelos são a
+\textbf{persistência} (a temperatura daqui a 30 minutos é a de agora), que
+é a referência que todo modelo precisa vencer \cite{hyndman2021}; a
+\textbf{tendência}, a reta dos últimos 30 minutos prolongada; e os quatro
+tamanhos do \textbf{Chronos-Bolt} \cite{ansari2024chronos,chronosbolt2024},
+sem treino. Como nenhum modelo foi ajustado com estes dados, não há
+vazamento de treino para o teste, e toda origem com contexto completo
+entra na avaliação: 797 na coleta 1 e 555 na coleta 2. As métricas são o
+MAE, o RMSE e o erro máximo, porque um erro grande perto do limite da
+faixa é o que custa, e a cobertura da faixa p10--p90, que deveria conter o
+real em 80\,\% das vezes.
+
+\begin{table}[H]
+\centering
+\caption{Previsão de 30 minutos nas duas coletas (contexto de 1 hora)}
+\label{tab:previsao}
+\footnotesize
+\begin{tabular}{@{}L{2.8cm}C{2.5cm}C{2.5cm}C{2.5cm}C{2.0cm}C{1.6cm}@{}}
+\toprule
+\textbf{Modelo} & \textbf{MAE c1 / c2 (\si{\celsius})} & \textbf{RMSE c1 / c2 (\si{\celsius})} & \textbf{Erro máx. c1 / c2 (\si{\celsius})} & \textbf{MAE / persistência} & \textbf{p10--p90 contém o real} \\
+\midrule
+Persistência & 1,03 / 2,07 & 1,53 / 2,58 & 5,7 / 6,5 & 1,00 / 1,00 & --- \\
+Tendência (30 min) & 1,38 / 3,58 & 1,93 / 4,55 & 6,6 / 9,7 & 1,34 / 1,73 & --- \\
+\textbf{Chronos-Bolt tiny} & \textbf{1,16 / 1,99} & 1,64 / 2,59 & 5,5 / 6,6 & \textbf{1,13 / 0,96} & 68 / 65\,\% \\
+Chronos-Bolt mini & 1,14 / 1,97 & 1,64 / 2,54 & 5,6 / 6,6 & 1,11 / 0,95 & 62 / 69\,\% \\
+Chronos-Bolt small & 1,18 / 1,96 & 1,69 / 2,58 & 6,2 / 6,6 & 1,14 / 0,95 & 61 / 73\,\% \\
+Chronos-Bolt base & 1,17 / 2,00 & 1,65 / 2,59 & 5,7 / 6,6 & 1,14 / 0,97 & 57 / 67\,\% \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com \texttt{previsao/avaliar.py}; saídas em \texttt{dados/coleta\_ap3*/saida/previsao\_chronos\_tamanhos/} e \texttt{previsao\_chronos\_ctx1/}, e análise em \texttt{dados/coleta\_ap3\_2/previsao-analise-chronos.md}. Python 3.13, \texttt{torch} 2.15.0 em CPU, \texttt{chronos-forecasting} 2.3.2.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figuras/previsao-ap3.pdf}
+\caption{Previsão de 30 minutos na coleta 2. Cada ponto previsto está
+  desenhado na hora do alvo, 30 minutos depois de feito. As linhas
+  tracejadas verticais são os eventos anotados (azul: ar ligado; vermelho:
+  desligado)}
+\label{fig:previsao}
+\fonte{Elaborada pela equipe, com \texttt{docs/figuras/gera\_figuras\_ap3.py}.}
+\end{figure}
+
+\noindent\textbf{O que os números dizem.}
+
+\begin{enumerate}
+  \item \textbf{O Chronos empata com a persistência.} Fica 13\,\% pior na
+    coleta 1 e 4\,\% melhor na coleta 2. O critério do \RNF{10} (0,8 vez o
+    MAE da persistência) não foi atingido por nenhum modelo.
+  \item \textbf{O erro é falta de informação, e não de modelo.} Quase todo
+    o erro está nos 30 minutos depois de cada evento: nada na série das
+    13:20 diz que alguém vai ligar o ar às 13:37
+    (Figura~\ref{fig:previsao}). Nos trechos sem evento, como das 21:30
+    às 22:50 da coleta 2, todos os modelos acertam com erro perto de zero.
+    O tamanho \emph{base}, com 24 vezes os parâmetros do \emph{tiny}, erra o
+    mesmo.
+  \item \textbf{A tendência é a pior.} Quando o ar liga, ela prolonga a
+    queda além do ponto em que a temperatura estabiliza.
+  \item \textbf{A faixa p10--p90 é estreita demais.} Ela promete 80\,\% e
+    contém o real em cerca de 65\,\%. No painel, ela é \enquote{a faixa
+    provável}, e não uma garantia.
+\end{enumerate}
+
+\noindent Esse resultado é o que levou à \DP{10}: a previsão sozinha não
+avisa da falha de climatização, e por isso o aviso vem do detector, que
+reage em cerca de \SI{9}{\minute}. A previsão fica no painel porque é uma
+previsão própria, com incerteza, e não a curva medida deslocada 30
+minutos. O caminho para ela ganhar da persistência é dar ao modelo o que
+falta: o estado do ar-condicionado, que o painel já registra, como entrada
+extra (Cap.~\ref{cap:conclusao}).
+
+% ---------------------------------------------------------------------
+\section{Otimização: antes e depois}
+\label{sec:otimizacao}
+
+Sem treino próprio, a otimização não é quantizar pesos: é escolher, com
+números, a configuração mais barata que não piora o resultado. Ela foi
+feita nas duas peças (Tabela~\ref{tab:otimizacao}).
 
 \begin{table}[H]
 \centering
 \caption{Custo da otimização: antes e depois}
 \label{tab:otimizacao}
 \footnotesize
-\begin{tabular}{@{}L{4.2cm}R{2.8cm}R{2.8cm}R{3.2cm}@{}}
+\begin{tabular}{@{}L{4.6cm}R{2.9cm}R{2.9cm}L{3.4cm}@{}}
 \toprule
-\textbf{Métrica} & \textbf{Modelo original} & \textbf{Modelo embarcado} & \textbf{Variação} \\
+\textbf{Métrica} & \textbf{Antes} & \textbf{Depois} & \textbf{Variação} \\
 \midrule
-Acurácia & 0,00 & 0,00 & --- \\
-Tamanho em \emph{flash} (kB) & 0 & 0 & --- \\
-RAM de pico (kB) & 0 & 0 & --- \\
-Latência de inferência (ms) & --- & 0 & --- \\
-Energia por inferência (mJ) & --- & 0 & --- \\
+\multicolumn{4}{@{}l}{\emph{Detector: limiar de 0,05 para \SI{0,17}{\celsius\per\minute} (janela de 15 min)}} \\
+Eventos na direção certa (14) & 14/14 & 14/14 & igual \\
+Alarmes fora de evento (25 h) & 32 & \textbf{0} & $-100$\,\% \\
+Atraso mediano & 6,7 min & 9,0 min & +2,3 min \\
+Custo por leitura (Python, PC) & \SI{12}{\micro\second} & \SI{12}{\micro\second} & igual \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Previsão: Chronos-Bolt base para tiny}} \\
+Parâmetros & 205 milhões & \textbf{8,7 milhões} & $-96$\,\% (24 vezes menor) \\
+Pesos em \texttt{float32} (\estimativa) & $\approx$\SI{820}{\mega\byte} & $\approx$\SI{35}{\mega\byte} & $-96$\,\% \\
+Tempo por previsão, mediana (c1 / c2) & 59 / \SI{89}{\milli\second} & \textbf{10 / \SI{11}{\milli\second}} & 6 a 8 vezes mais rápido \\
+Tempo por previsão, p95 (c1 / c2) & 83 / \SI{133}{\milli\second} & 17 / \SI{16}{\milli\second} & 5 a 8 vezes mais rápido \\
+MAE (c1 / c2) & 1,17 / \SI{2,00}{\celsius} & 1,16 / \SI{1,99}{\celsius} & igual \\
+Cobertura da faixa p10--p90 (c1 / c2) & 57 / 67\,\% & 68 / 65\,\% & igual ou melhor \\
 \bottomrule
 \end{tabular}
-\fonte{Elaborada pela equipe.}
+\fonte{Elaborada pela equipe. Tempos medidos na avaliação offline, em CPU; o custo da taxa foi medido com a função do servidor sobre 16 leituras, sem a consulta ao banco (AMD Ryzen 7 5700G, Python 3.15). Os pesos são a conta parâmetros $\times$ 4 bytes.}
 \end{table}
 
-\section{Inferência no dispositivo}
+O detector ficou mais lento \SI{2,3}{\minute} e deixou de dar alarme
+falso. É a troca certa para o uso: um aviso que chega
+\SI{9}{\minute} depois do ar desligar ainda vem no meio da subida, com a
+sala a cerca de \SI{2,5}{\celsius} do ponto de partida, e um painel com
+dois alarmes falsos por hora seria ignorado. O modelo de previsão encolheu 24 vezes sem perder nada, o
+que libera o servidor para muitas salas: a \SI{11}{\milli\second} por
+previsão, uma rodada de \SI{60}{\second} comporta milhares de sensores.
 
-\begin{orientacao}
-Como o modelo foi embarcado, quanto ele ocupa, quanto tempo leva uma
-inferência medida no próprio ESP32 e o que o sistema faz com o
-resultado. Fechem o ciclo: a decisão de atuação da \rotuloAP\ 1 agora é
-tomada pelo modelo?
-\end{orientacao}
+% ---------------------------------------------------------------------
+\section{Implantação e custo medido}
+\label{sec:custo-modelo}
+
+A Tabela~\ref{tab:custo-implantacao} junta, no formato da
+\enquote{Tabela~8} discutida na Aula~17 (\emph{flash}, RAM, tempo,
+energia, acerto e rádio), o que cada parte custa onde ela roda. O que roda no ESP32 foi medido no próprio chip (log
+\texttt{[C]}) ou no compilador; o que roda no servidor, na avaliação
+offline.
+
+{\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}L{3.0cm}L{3.6cm}L{3.6cm}L{4.0cm}@{}}
+\caption{Custo de cada parte, medido onde ela roda}\label{tab:custo-implantacao}\\
+\toprule
+\textbf{Métrica} & \textbf{Nó de borda (ESP32)} & \textbf{Nó central (ESP32)} & \textbf{Servidor} \\
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l}{\footnotesize\itshape Tabela~\ref{tab:custo-implantacao} --- continuação}\\
+\toprule
+\textbf{Métrica} & \textbf{Nó de borda (ESP32)} & \textbf{Nó central (ESP32)} & \textbf{Servidor} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{@{}r}{\footnotesize\itshape continua na próxima página}\\
+\endfoot
+\bottomrule
+\endlastfoot
+O que roda & rajada, mediana, LoRa, IR & recepção, fila, NTP, HTTPS & regra de faixa, detector, previsão \\
+\emph{Flash} (programa) & \SI{407535}{\byte}: 31\,\% da partição de \SI{1,31}{\mega\byte} & \SI{1126400}{\byte}: 36\,\% da partição de \SI{3}{\mega\byte} & pesos do \emph{tiny}: $\approx$\SI{35}{\mega\byte}; imagem com o Chronos: \SI{2,12}{\giga\byte} \\
+RAM & \SI{22644}{\byte} globais (6,9\,\% de \SI{320}{\kilo\byte}) & \SI{54688}{\byte} globais (16,7\,\%) & --- \\
+Tempo & acordado \SI{9,14}{\second} por janela (mediana; p95 \SI{9,27}{\second}; 1351 janelas) & --- & taxa: \SI{12}{\micro\second} por leitura; previsão: 10 a \SI{11}{\milli\second} (p95 \SI{17}{\milli\second}) \\
+Rádio & 12 bytes, $\approx$\SI{41}{\milli\second} no ar (SF7); 1,6\,\% de 2ª tentativa & lotes de até 100 leituras por HTTPS & --- \\
+Energia & $\approx$\SI{65}{\mAh}/dia a \SI{600}{\second}: 32 dias com uma 18650 (\estimativa{} com o tempo medido) & na tomada & --- \\
+Acerto & --- & --- & detector: 11/11 na sessão de teste, 0 alarme falso; previsão: MAE 1,16 e \SI{1,99}{\celsius} \\
+\end{longtable}
+\vspace{-0.6\baselineskip}
+\fonte{Elaborada pela equipe. Programa e RAM global: \texttt{arduino-cli} 1.5.1, \emph{core} esp32 3.3.12 (\texttt{firmware/termolog-adaptacoes/LEIAME.md}); o nó central usa a partição \texttt{huge\_app}. Tempo acordado e rádio: \texttt{pipeline/resumo\_coleta.py}. Tempo no ar: fórmula do SX1276 para 12 bytes, SF7, \SI{125}{\kilo\hertz}, CR 4/5. Energia: Apêndice~\ref{ap:energia}.}
+}
+
+\noindent\textbf{Por que o modelo de previsão não foi para o chip.} Só os
+pesos do menor Chronos-Bolt ocupam perto de nove vezes a \emph{flash}
+inteira do ESP32, e a inferência precisa de dezenas de megabytes de RAM,
+contra \SI{320}{\kilo\byte} de RAM de dados. Mesmo quantizado em 8 bits,
+ele teria cerca de \SI{9}{\mega\byte}. E o ganho seria nenhum: o nó de borda
+manda a leitura inteira ao servidor de qualquer jeito, porque a regra de
+faixa roda lá (\DP{9}). O que caberia no chip é o detector: 15 números de
+4 bytes e 105 inclinações por janela. Ele fica no servidor porque o
+alerta, o reconhecimento e o encerramento vivem lá; se a sala precisar de
+aviso sem rede, é ele que desce para a borda.
+
+\noindent\textbf{O que o sistema faz com o resultado.} O alerta de mudança
+aparece na tela de alertas e no relatório, com o sentido (subindo ou
+caindo), e segue o ciclo pendente $\rightarrow$ reconhecido $\rightarrow$
+encerrado. A previsão aparece no gráfico da sala, com a faixa p10--p90.
+Nenhum dos dois aciona o ar-condicionado nem a notificação de faixa
+(\RF{13}): a decisão de atuar continua com a pessoa, pelo painel. Num
+ambiente com medicamentos, um erro do modelo não pode desligar o ar.
+
+% ---------------------------------------------------------------------
+\section{Plano de operação e segurança}
+\label{sec:operacao}
+
+\subsection*{Operação}
+\phantomsection
+\addcontentsline{toc}{subsection}{Operação}
+
+\begin{enumerate}
+  \item \textbf{Implantação do servidor.} \texttt{docker compose up} em
+    \texttt{termolog/}, com o \texttt{.env} preenchido: banco, SMTP, token
+    do bot do Telegram (um bot por instalação), \texttt{COM\_CHRONOS=true}
+    e \texttt{PREVISAO\_MODELO=chronos-bolt-tiny}. Os pesos do modelo ficam
+    num volume, baixados uma vez. O primeiro administrador é criado por
+    comando, nunca por \emph{migration}.
+  \item \textbf{Instalação dos nós.} O nó central vai na tomada, perto do
+    roteador. Cada nó de borda é gravado com o \texttt{SENSOR\_ID} e
+    \texttt{-D JANELA\_ENVIO\_S=600}, e fica longe da saída do ar. Antes de
+    fixá-lo, o instalador confere no log \texttt{[R]} do nó central, por
+    10 minutos, o RSSI e o SNR e se houve segunda tentativa. Para dentro de
+    um freezer, o mesmo teste decide se é preciso subir o fator de
+    espalhamento.
+  \item \textbf{Calibração por sala.} O limiar de
+    \SI{0,17}{\celsius\per\minute} vale para a sala de teste a
+    \SI{60}{\second}. Numa sala nova: uma semana de coleta com os eventos
+    anotados, incluindo um período com o compressor ciclando; a grade e a
+    validação por sessão com os \emph{scripts} deste ciclo; e o limiar
+    ajustado por variável de ambiente (\texttt{MUDANCA\_LIMIAR\_C\_MIN}),
+    sem regravar nada. A \SI{600}{\second}, a janela passa a
+    \SI{60}{\minute} com 4 leituras.
+  \item \textbf{Rotina.} A notificação de faixa chega por Telegram e
+    e-mail; o responsável reconhece o alerta no painel e o encerra com a
+    ação corretiva, que fica registrada. O alerta de mudança brusca é
+    lido no painel. Os relatórios em PDF e planilha atendem à
+    fiscalização.
+  \item \textbf{Monitoração.} O painel mostra o \emph{gateway}
+    \emph{offline} depois de \SI{3}{\minute} sem \emph{heartbeat}. A
+    contagem semanal de alarmes de mudança fora de evento indica se o
+    limiar precisa ser revisto.
+  \item \textbf{Manutenção.} Troca da bateria do nó de borda a cada 4
+    semanas, abaixo dos 32 dias estimados, até a autonomia ser medida.
+    \emph{Backup} diário do banco (\texttt{pg\_dump}). Atualização de
+    \emph{firmware} por cabo, com o \emph{commit} gravado no boot e
+    impresso no log.
+\end{enumerate}
+
+\subsection*{Segurança}
+\phantomsection
+\addcontentsline{toc}{subsection}{Segurança}
+
+{\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}L{3.2cm}L{5.4cm}L{5.6cm}@{}}
+\caption{Ameaças, o que o produto já faz e o que falta}\label{tab:seguranca}\\
+\toprule
+\textbf{Ameaça} & \textbf{O que o produto já faz} & \textbf{Risco que fica e próximo passo} \\
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l}{\footnotesize\itshape Tabela~\ref{tab:seguranca} --- continuação}\\
+\toprule
+\textbf{Ameaça} & \textbf{O que o produto já faz} & \textbf{Risco que fica e próximo passo} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{@{}r}{\footnotesize\itshape continua na próxima página}\\
+\endfoot
+\bottomrule
+\endlastfoot
+Leitura falsa injetada no rádio & CRC e palavra de sincronismo própria no LoRa; reenvio descartado pela \texttt{seq} & o pacote não é cifrado nem autenticado: quem tiver um rádio de \SI{915}{\mega\hertz} e conhecer o formato pode forjar a leitura de um sensor. Próximo passo: código de autenticação (HMAC truncado) com chave por nó e a \texttt{seq} como contador \\
+Escuta do enlace nó central $\rightarrow$ servidor & HTTPS com o certificado do servidor verificado (sem \texttt{setInsecure}) & --- \\
+\emph{Gateway} falso enviando lotes & chave de API por \emph{gateway} (Bearer), gravada no \texttt{segredos.h}, fora do Git & a chave fica na \emph{flash} do nó central: quem levar a placa leva a chave. Revogar pelo painel, cadastrando a chave nova \\
+Acesso indevido ao painel & login com senha guardada só como \emph{hash} (Argon2); perfis administrador e visualizador; bloqueio depois de 5 senhas erradas por e-mail ou 20 por IP em 15 min & o bloqueio por e-mail pode ser usado para trancar a conta de alguém por 15 min (documentado no \texttt{README}) \\
+Adulteração do registro para a fiscalização & leituras e alertas imutáveis: gatilhos no banco recusam \texttt{UPDATE} e \texttt{DELETE} & o administrador do banco ainda pode desligar os gatilhos: o \emph{backup} diário fora do servidor é a cópia de referência \\
+Vazamento de segredos & token do Telegram, senha do SMTP e chave do \emph{gateway} só no \texttt{.env} e no \texttt{segredos.h}, ambos fora do Git & --- \\
+Erro do modelo & detector e previsão só informativos: não acionam o ar nem a notificação de faixa & um limiar mal calibrado gera alarmes falsos ou perde eventos: calibração por sala e contagem semanal \\
+Troca do modelo baixado & pesos baixados do Hugging Face no primeiro uso e guardados num volume & fixar a revisão e o \emph{hash} dos pesos na configuração \\
+Servidor ou internet fora do ar & fila na \emph{flash} do nó central (10,5\,h sem perda nas coletas); \emph{gateway} \emph{offline} no painel & sem rede não há notificação; um nó de borda mudo ainda não gera alerta (Cap.~\ref{cap:conclusao}) \\
+\end{longtable}
+\vspace{-0.6\baselineskip}
+\fonte{Elaborada pela equipe, com base no código de \texttt{termolog/} e no \texttt{README.md} do servidor. Recomendações gerais de segurança para o ESP32 em \citeonline{wavtron2025iotsecurity}.}
+}
+
+\noindent\textbf{Privacidade.} Temperatura e umidade de uma sala não são
+dados pessoais. O banco guarda o nome, o e-mail e o identificador do
+Telegram de quem usa o painel, para a notificação. O e-mail entra na
+tabela de tentativas de login só como \emph{hash}.

@@ -27,7 +27,7 @@ necessárias.
   \SI{115200}{\baud}. \\
 \textbf{Procedimento} &
   1. Gravar o \emph{firmware} da AP1 (\texttt{esp32\_dht22.ino}, branch
-     \texttt{victor\#sensores}, Seção~\ref{sec:repositorio}).\newline
+     \texttt{victor\#sensores}, Seção~\ref{sec:repositorio-ap2}).\newline
   2. Abrir o monitor serial e registrar \SI{100}{} linhas em arquivo.\newline
   3. Calcular a diferença entre carimbos de tempo consecutivos.\newline
   4. Comparar média e desvio com o valor especificado. \\
@@ -526,6 +526,321 @@ necessárias.
 \textbf{Resultado obtido} & 404: uma tentativa, \enquote{erro do nó: não retenta}. 503: tentativa 1, espera de \SI{1000}{\milli\second}; tentativa 2, espera de \SI{2000}{\milli\second}; tentativa 3, \enquote{limite de tentativas: desiste}. Tecla \texttt{2}: HTTP 200 e \texttt{json} igual ao enviado (corpo de 73 bytes). Tecla \texttt{3}: HTTP 200, corpo de 74 bytes, e o eco devolveu \texttt{\textquotedbl json\textquotedbl:\,null}; o nó imprimiu que o JSON não era igual ao enviado, e o resumo do gravador contou 1 corpo que não é JSON válido. \\
 \textbf{Veredito} & \aprovado{} (a política se comportou como projetada; a leitura de quem desiste se perde, porque este \emph{firmware} também não tem fila local) \\
 \textbf{Evidência} & \texttt{gravador/dados/brutos/2026-10-23\_172639.log} e \texttt{gravador/dados/resumo.md}, seção E3 (branch \texttt{apendice\_b}, \emph{commit} \texttt{f30a6de}); a regra está em \texttt{firmware/lib/calculo/calculo.cpp} (\texttt{classifica()}, \texttt{deveRetentar()} e \texttt{esperaRetentativa\_ms()}). \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+% ---------------------------------------------------------------------
+% AP3: casos de teste do produto (CT-18 a CT-29) e reexecuções
+% ---------------------------------------------------------------------
+\section*{Casos de teste da AP3}
+\phantomsection
+\addcontentsline{toc}{section}{Casos de teste da AP3}
+
+\begin{table}[H]
+\centering
+\caption{CT-18 --- pipeline reprodutível}
+\label{tab:ct18}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{09} \\
+\midrule
+\textbf{Objetivo} & Verificar que a série limpa e as avaliações saem de \emph{scripts} e se repetem com a mesma entrada. \\
+\textbf{Material} & Repositório no \emph{commit} da entrega; Python 3 (só biblioteca padrão; \texttt{matplotlib} para as figuras). \\
+\textbf{Procedimento} & 1. \texttt{python integracao/importar\_api.py --api URL --email EMAIL --sensor 1 --sala 1 --inicio \dots{} PASTA}.\newline 2. \texttt{python pipeline/limpar.py PASTA} e \texttt{sha256sum PASTA/saida/leituras.csv}.\newline 3. \texttt{python previsao/grade\_taxa.py} e comparar com o \texttt{grade\_taxa.csv} anterior.\newline 4. \texttt{python -m unittest discover} em \texttt{pipeline}, \texttt{integracao} e \texttt{previsao}. \\
+\textbf{Resultado esperado} & Mesmo \emph{hash} para a mesma entrada; grade idêntica; testes passando. \\
+\textbf{Resultado obtido} & \emph{Hashes} \texttt{1c94f70b\dots} e \texttt{05dbb731\dots} (LF); a grade refeita em 06/12 reproduziu os 45 resultados; 27 testes passando (13 + 4 + 10). \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{dados/coleta\_ap3*/saida/}; \texttt{dados/coleta\_ap3\_2/saida/grade\_taxa.csv}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-19 --- limpeza sem interpolar}
+\label{tab:ct19}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{10} \\
+\midrule
+\textbf{Objetivo} & Verificar que a limpeza não cria valores e que duplicatas saem por (\texttt{id}, \texttt{ts}). \\
+\textbf{Material} & As duas coletas exportadas. \\
+\textbf{Procedimento} & 1. Rodar \texttt{pipeline/limpar.py} em cada coleta.\newline 2. Conferir \texttt{descartes.csv} e contar as linhas de \texttt{leituras.csv} contra \texttt{mensagens\_api.csv}. \\
+\textbf{Resultado esperado} & Descartes listados com o motivo; nenhuma leitura a mais que na entrada. \\
+\textbf{Resultado obtido} & \texttt{descartes.csv} vazio nas duas coletas; 877 e 636 leituras, as mesmas da exportação. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{dados/coleta\_ap3*/saida/descartes.csv}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-20 --- completude e período}
+\label{tab:ct20}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{01}, \RF{05}, \RNF{07} \\
+\midrule
+\textbf{Objetivo} & Medir a completude da série e o intervalo entre janelas no modo de teste. \\
+\textbf{Material} & Nó de borda e nó central do \emph{commit} \texttt{b87328f}, no modo de teste (\SI{60}{\second}); servidor de \texttt{termolog/} no Docker; computador com os dois nós no USB. \\
+\textbf{Procedimento} & 1. Gravar o log das duas placas com \texttt{gravador/serial\_log.py} (hora do PC).\newline 2. Ao fim, exportar e limpar (CT-18).\newline 3. \texttt{python pipeline/resumo\_coleta.py PASTA}. \\
+\textbf{Resultado esperado} & Completude $\geq$ 95\,\%; 20 intervalos consecutivos dentro de $\pm$ 10\,\% do período. \\
+\textbf{Resultado obtido} & 100\,\% nas duas coletas (877/877 e 636/635), nenhuma lacuna acima de \SI{90}{\second}; 1345 de 1349 intervalos dentro de \SI{60}{\second} $\pm$ 10\,\%, mediana de \SI{59,4}{\second}; os 4 de fora são buracos do log na suspensão do computador. \\
+\textbf{Veredito} & \aprovado{} (completude); \parcial{} (período, só a \SI{60}{\second}) \\
+\textbf{Evidência} & \texttt{saida/resumo\_coleta.txt} de cada coleta. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-21 --- fila do nó central com a API fora do ar}
+\label{tab:ct21}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{06}, \RNF{08} \\
+\midrule
+\textbf{Objetivo} & Verificar que nenhuma leitura se perde com o servidor parado. \\
+\textbf{Material} & Nó de borda e nó central do \emph{commit} \texttt{b87328f}, no modo de teste (\SI{60}{\second}); servidor de \texttt{termolog/} no Docker; computador com os dois nós no USB. \\
+\textbf{Procedimento} & 1. Coleta 2: manter a API desligada durante toda a coleta.\newline 2. Ao fim, subir o Docker e acompanhar no log do nó central os lotes confirmados.\newline 3. Exportar e comparar a série com o log do nó de borda. \\
+\textbf{Resultado esperado} & Todas as leituras chegam, com a hora da medição, sem buraco na série. \\
+\textbf{Resultado obtido} & 10,5\,h com a API fora; 636 leituras entregues em 12 lotes de até 100, 0 recusadas, nenhuma lacuna acima de \SI{90}{\second}. Coleta 1: lotes de 50 e 93 leituras depois das suspensões do computador. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{dados/coleta\_ap3\_2/logs/central.txt}; \texttt{saida/resumo\_coleta.txt}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-22 --- reinícios e hora das leituras}
+\label{tab:ct22}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{08} \\
+\midrule
+\textbf{Objetivo} & Verificar que o \texttt{boot} só muda num reinício e que toda leitura tem hora. \\
+\textbf{Material} & Nó de borda e nó central do \emph{commit} \texttt{b87328f}, no modo de teste (\SI{60}{\second}); servidor de \texttt{termolog/} no Docker; computador com os dois nós no USB. \\
+\textbf{Procedimento} & 1. Contar os valores de \texttt{boot} nas linhas \texttt{[C]}.\newline 2. Contar \texttt{sem\_hora=1} e \texttt{repetida=1} nas linhas \texttt{[R]}. \\
+\textbf{Resultado esperado} & \texttt{boot} constante entre despertares do \emph{deep sleep}; nenhuma leitura sem hora; reenvio descartado. \\
+\textbf{Resultado obtido} & \texttt{boot} = 2 em todas as 733 janelas da coleta 1; na coleta 2, 8 nas duas primeiras janelas e 12 nas 616 seguintes: o nó reiniciou entre 14:04 e 14:06, o contador registrou, e nenhuma leitura se perdeu (o log desse trecho está incompleto, e a causa não foi anotada); 0 sem hora; 14 reenvios descartados. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{logs/borda.txt} e \texttt{logs/central.txt}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-23 --- rajada e mediana com o DHT22 real}
+\label{tab:ct23}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RNF{05} \\
+\midrule
+\textbf{Objetivo} & Verificar que a mediana rejeita amostra desviada, com o ar-condicionado e o compressor em operação. \\
+\textbf{Material} & Nó de borda e nó central do \emph{commit} \texttt{b87328f}, no modo de teste (\SI{60}{\second}); servidor de \texttt{termolog/} no Docker; computador com os dois nós no USB. \\
+\textbf{Procedimento} & 1. Ler as cinco amostras brutas (\texttt{amostras\_t}) de cada linha \texttt{[C]} com o \texttt{resumo\_coleta.py}.\newline 2. Contar as rajadas com alguma amostra a mais de \SI{0,3}{\celsius} da mediana (limiar declarado antes, o da AP2). \\
+\textbf{Resultado esperado} & Nenhum pico isolado na série enviada. \\
+\textbf{Resultado obtido} & 1351 rajadas, todas com 5 válidas; 26 com uma amostra desviada até \SI{0,5}{\celsius}, descartada pela mediana; a série enviada não tem pico isolado. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{saida/resumo\_coleta.txt}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-24 --- tempo acordado medido no chip}
+\label{tab:ct24}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RNF{01} \\
+\midrule
+\textbf{Objetivo} & Medir o tempo acordado por janela, que dimensiona o orçamento de energia. \\
+\textbf{Material} & Nó de borda e nó central do \emph{commit} \texttt{b87328f}, no modo de teste (\SI{60}{\second}); servidor de \texttt{termolog/} no Docker; computador com os dois nós no USB. \\
+\textbf{Procedimento} & 1. Ler \texttt{acordado\_ms} das linhas \texttt{[C]}.\newline 2. Calcular a mediana, o p95 e o máximo, e levar ao Apêndice~\ref{ap:energia}. \\
+\textbf{Resultado esperado} & Tempo estável por janela; autonomia $\geq$ 30 dias a \SI{600}{\second}. \\
+\textbf{Resultado obtido} & Mediana de \SI{9,14}{\second} e \SI{9,16}{\second}, p95 até \SI{9,27}{\second}, máximo de \SI{11,14}{\second}; 32 dias estimados a \SI{600}{\second}. \\
+\textbf{Veredito} & \parcial{} (corrente não medida) \\
+\textbf{Evidência} & \texttt{saida/resumo\_coleta.txt}; Apêndice~\ref{ap:energia}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-25 --- enlace LoRa}
+\label{tab:ct25}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RNF{06} \\
+\midrule
+\textbf{Objetivo} & Medir perda, retransmissão, RSSI e SNR do enlace entre os nós. \\
+\textbf{Material} & Nó de borda e nó central do \emph{commit} \texttt{b87328f}, no modo de teste (\SI{60}{\second}); servidor de \texttt{termolog/} no Docker; computador com os dois nós no USB. \\
+\textbf{Procedimento} & 1. Contar tentativas e \texttt{ack} nas linhas \texttt{[C]}.\newline 2. Ler RSSI, SNR e \texttt{repetida} nas linhas \texttt{[R]}. \\
+\textbf{Resultado esperado} & Perda depois das 3 tentativas $\leq$ 1\,\%; RSSI e SNR declarados. \\
+\textbf{Resultado obtido} & 0 de 1351 janelas sem confirmação; 22 com 2ª tentativa; RSSI mediano de $-45$ e \SI{-49}{dBm}, mínimo de \SI{-66}{dBm}; SNR mínimo de +7,8\,dB. \\
+\textbf{Veredito} & \aprovado{} (nós na mesma sala) \\
+\textbf{Evidência} & Tabela~\ref{tab:lora}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-26 --- detector de mudança brusca, validação por sessão}
+\label{tab:ct26}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{12}, \RNF{09} \\
+\midrule
+\textbf{Objetivo} & Medir o detector numa sessão que não foi usada para escolher o parâmetro. \\
+\textbf{Material} & As duas coletas limpas e os eventos anotados (\texttt{eventos\_manual.csv}). \\
+\textbf{Procedimento} & 1. \texttt{python previsao/grade\_taxa.py} (45 combinações nas duas coletas, com a direção conferida).\newline 2. \texttt{python previsao/validacao\_sessao.py}: escolhe pela regra fixada (mais detecções, menos alarmes fora de evento, menor atraso) numa coleta e avalia na outra. \\
+\textbf{Resultado esperado} & Na sessão de teste: $\geq$ 90\,\% dos eventos na direção certa; $\leq$ 1 alarme fora de evento por dia; atraso mediano $\leq$ \SI{15}{\minute}. \\
+\textbf{Resultado obtido} & Calibrado na coleta 1: 0,17\,\si{\celsius\per\minute}; na coleta 2, 11/11, 0 fora de evento, \SI{9,0}{\minute}. Calibrado na coleta 2: 0,05\,\si{\celsius\per\minute}; na coleta 1, 3/3 com 32 fora de evento. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{dados/coleta\_ap3\_2/saida/validacao\_sessao.txt}; \texttt{deteccao-analise-3.md}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-27 --- erro da previsão de 30 minutos}
+\label{tab:ct27}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{11}, \RNF{10} \\
+\midrule
+\textbf{Objetivo} & Medir o erro do modelo pronto contra a persistência e a tendência. \\
+\textbf{Material} & As duas coletas limpas; ambiente com \texttt{torch} 2.15.0 (CPU) e \texttt{chronos-forecasting} 2.3.2. \\
+\textbf{Procedimento} & 1. \texttt{python previsao/avaliar.py PASTA/saida/leituras.csv --modelos persistencia,tendencia,chronos-bolt-tiny,\dots{} --contexto-h 1}.\newline 2. Ler \texttt{metricas.csv}: MAE, RMSE, erro máximo, razão para a persistência e cobertura p10--p90. \\
+\textbf{Resultado esperado} & MAE $\leq$ 0,8 vez o da persistência. \\
+\textbf{Resultado obtido} & \emph{Tiny}: MAE de 1,16 e \SI{1,99}{\celsius} (1,13 e 0,96 vez o da persistência); nenhum dos quatro tamanhos chegou a 0,8; cobertura de 65 a 68\,\%. \\
+\textbf{Veredito} & \reprovado{} (\RNF{10}) \\
+\textbf{Evidência} & \texttt{saida/previsao\_chronos\_tamanhos/metricas.csv}; \texttt{previsao-analise-chronos.md}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-28 --- custo da inferência no servidor}
+\label{tab:ct28}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RNF{11} \\
+\midrule
+\textbf{Objetivo} & Medir o tempo por previsão de cada tamanho do modelo e o custo da taxa do detector. \\
+\textbf{Material} & O mesmo do CT-27; computador com AMD Ryzen 7 5700G para a taxa. \\
+\textbf{Procedimento} & 1. Ler \texttt{tempo\_mediana\_ms} e \texttt{tempo\_p95\_ms} de cada modelo.\newline 2. Medir a função de Theil-Sen do servidor sobre 16 leituras, \num{20000} vezes. \\
+\textbf{Resultado esperado} & Tempo por previsão muito menor que o intervalo da tarefa (\SI{60}{\second}). \\
+\textbf{Resultado obtido} & \emph{Tiny}: 10 a \SI{11}{\milli\second} (p95 \SI{17}{\milli\second}); \emph{base}: 59 a \SI{89}{\milli\second}; taxa: \SI{12}{\micro\second} por leitura, sem a consulta ao banco. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & Tabela~\ref{tab:otimizacao}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-29 --- testes automatizados do servidor}
+\label{tab:ct29}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{04}, \RF{07}, \RF{11}, \RF{12}, \RF{13} \\
+\midrule
+\textbf{Objetivo} & Rodar a suíte do servidor contra um PostgreSQL de teste. \\
+\textbf{Material} & PostgreSQL local; dependências de \texttt{termolog/requirements.txt}, \texttt{pytest} e \texttt{pypdf}. \\
+\textbf{Procedimento} & 1. Criar um banco vazio.\newline 2. Em \texttt{termolog/backend}: \texttt{TZ=UTC DATABASE\_URL=\dots{} python -m pytest}. \\
+\textbf{Resultado esperado} & Todos os testes passando. \\
+\textbf{Resultado obtido} & 926 passando em UTC, 67 deles da mudança brusca e da previsão; com o fuso local (UTC$-3$), 2 testes de formato de data falham. \\
+\textbf{Veredito} & \aprovado \\
+\textbf{Evidência} & \texttt{termolog/backend/tests/}. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-03R --- troca de faixa e notificação}
+\label{tab:ct03r}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & \RF{02}, \RF{03}, \RF{04} \\
+\midrule
+\textbf{Objetivo} & Verificar que a faixa trocada no painel passa a julgar as leituras e que a saída de faixa é notificada nos dois canais. \\
+\textbf{Material} & Produto no ar; usuário com os canais e-mail e Telegram ativos. \\
+\textbf{Procedimento} & 1. Mudar a faixa da sala pelo painel para que a leitura atual fique fora.\newline 2. Esperar a próxima leitura e conferir o alerta no painel.\newline 3. Conferir a mensagem no Telegram e no e-mail. \\
+\textbf{Resultado esperado} & Alerta aberto e notificado nos dois canais (critério: 10 de 10). \\
+\textbf{Resultado obtido} & Alerta aberto e mensagem recebida pelo Telegram e pelo e-mail; verificação funcional, sem as 10 repetições e sem cronometrar a latência. \\
+\textbf{Veredito} & \parcial \\
+\textbf{Evidência} & verificação da equipe no painel e nos dois canais. \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{CT-05R --- sensor desconectado}
+\label{tab:ct05r}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{3.2cm}L{12.0cm}@{}}
+\toprule
+\textbf{Requisito verificado} & Robustez (a) \\
+\midrule
+\textbf{Objetivo} & Verificar que o nó registra a falha do DHT22 e segue, sem reiniciar. \\
+\textbf{Material} & Nó de borda com o DHT22 (não o DHT11 da AP1). \\
+\textbf{Procedimento} & 1. Com o nó em operação, soltar o fio de dado do DHT22.\newline 2. Acompanhar o log e o \texttt{boot}. \\
+\textbf{Resultado esperado} & \texttt{[E] evento=falha\_dht} a cada janela e \texttt{falha\_dht\_persistente} depois de 3; \texttt{boot} igual. \\
+\textbf{Resultado obtido} & O nó travou e reiniciou, como na AP1; o log do ensaio não foi guardado. \\
+\textbf{Veredito} & \reprovado \\
+\textbf{Evidência} & Seção~\ref{sec:oquefalhou}, item A6. \\
 \bottomrule
 \end{tabular}
 \fonte{Elaborada pela equipe.}

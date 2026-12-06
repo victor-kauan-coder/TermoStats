@@ -27,75 +27,60 @@ processamento acontece (borda, névoa ou nuvem) e por quê.
 \end{orientacao}
 
 Na AP1, o sistema ocupava apenas a percepção e o processamento na borda,
-e a camada de rede era só o cabo USB e o monitor serial de bancada.
-Neste ciclo, as quatro camadas do modelo visto em 17/08 passam a ter
-algo dentro. A camada de \textbf{percepção} continua sendo o nó
-ESP32~+~DHT22: lê temperatura e umidade, filtra o dado e decide
-localmente se ele está dentro da faixa configurada. O
-\textbf{processamento} da decisão de alarme continua inteiramente na
-borda, pela mesma razão da AP1: o alarme não pode depender da rede, que
-agora existe mas pode cair (\DP{5}). A camada de \textbf{rede} passa a
-ser o WiFi do ESP32 até o roteador e, dali, MQTT sobre TLS (porta 8883)
-até o \emph{broker} público \texttt{broker.hivemq.com}
-(Seção~\ref{sec:tecnologia}). O armazenamento fica com o gravador, um
-assinante MQTT em Python que roda no notebook de João Pedro Saleh,
-na tomada, e grava o conjunto de dados em CSV
-(Seção~\ref{sec:caminho}). Na camada de \textbf{aplicação}, o que existe
-neste ciclo é o próprio terminal do gravador, que imprime cada mensagem
-ao chegar, o MQTT Explorer para ver os tópicos ao vivo e, depois da
-coleta, o \texttt{qualidade.py} e o gráfico da série
-(\texttt{grafico.py}).
+com o cabo USB fazendo o papel da rede. Na AP2, as quatro camadas passaram
+a ter algo dentro, mas com dois sistemas separados: o nó da campanha, que
+publicava por WiFi e MQTT num \emph{broker} público, e o servidor do
+produto, que recebeu as leituras por uma ponte. \textbf{Na AP3, as quatro
+camadas são do produto} e rodaram juntas nas duas coletas, do sensor ao
+painel (Figura~\ref{fig:arquitetura}).
 
-Na campanha, o nó da placa rodou o \emph{firmware} do Lab~03 com o
-DHT22 (branch \texttt{lab3}), e não o \emph{firmware} da AP1: a leitura
-é única, sem mediana nem EMA, e não há alarme local. A decisão de alarme
-na borda (\DP{5}) continua valendo para o produto, mas \textbf{não rodou
-na campanha}; juntar as duas versões é a primeira tarefa do próximo
-ciclo.
+\begin{itemize}
+  \item \textbf{Percepção:} o nó de borda, um ESP32 com o DHT22. A cada
+    janela, ele acorda, lê cinco amostras em rajada, calcula a mediana,
+    envia e volta ao \emph{deep sleep}. A janela é de \SI{600}{\second} em
+    produção e de \SI{60}{\second} no modo de teste (\DP{11}). O mesmo nó
+    emite por um LED infravermelho os comandos do ar-condicionado que
+    chegam do painel.
+  \item \textbf{Rede:} LoRa em \SI{915}{\mega\hertz} do nó de borda ao nó
+    central, com pacote binário de 12 bytes, confirmação e até três
+    tentativas (\DP{8}). O nó central fica na tomada, guarda as leituras na
+    \emph{flash}, põe a hora do NTP e as envia em lote, por HTTPS, à API.
+  \item \textbf{Processamento:} todo no servidor (\DP{9}). A API grava as
+    leituras num banco PostgreSQL, em que leituras e alertas não podem ser
+    alterados nem apagados. A cada leitura, ela aplica a regra de faixa da
+    sala e calcula a taxa de variação que alimenta o detector de mudança
+    brusca (\DP{18}). Uma tarefa de fundo prevê a temperatura de cada
+    sensor 30 minutos à frente com um modelo pré-treinado (\DP{17}).
+  \item \textbf{Aplicação:} o painel web, com um card por sala, o gráfico
+    com a faixa e a previsão, a tela de alertas e o controle do
+    ar-condicionado; as notificações por Telegram e e-mail; e os relatórios
+    em CSV, XLSX e PDF. Fora do produto, o pipeline do repositório da
+    equipe lê a API e produz a série limpa e as avaliações
+    (Cap.~\ref{cap:modelo}).
+\end{itemize}
 
-Esse é o caminho da campanha, com um nó falando direto com o roteador. A
-arquitetura do produto, desenhada em paralelo pela equipe, tem um degrau
-a mais: vários \textbf{nós de
-borda} (um por sala ou câmara) falam com um \textbf{nó central} por
-unidade, e só o nó central fala com a internet, enviando as leituras em
-lote, por HTTPS e com uma chave de API própria, a um servidor com API
-FastAPI e banco PostgreSQL, que alimenta o painel web. O servidor já
-existe e, neste ciclo, recebeu as \num{1213} leituras reais da campanha
-por uma ponte que faz o papel do nó central (Seção~\ref{sec:ponte},
-\CT{16}); o \emph{firmware} de nó do produto ainda não tem rádio. Entre
-os nós de borda e o nó central, a arquitetura usa \textbf{LoRa}, como
-previa a arquitetura original e como aponta a matriz de decisão
-(Seção~\ref{sec:tecnologia}): o nó de borda pode ficar dentro de um
-freezer ou numa câmara fria, onde \SI{2,4}{\giga\hertz} atravessa mal. O
-módulo LoRa comprado pela equipe não chegou a tempo para este ciclo; no
-lugar dele, a equipe testou os dois rádios do próprio ESP32, ESP-NOW e
-BLE. O ESP-NOW foi bem até \SI{8}{\metre} com uma parede, mas não há
-garantia de que repita esse resultado através da parede metálica de um
-freezer, e o BLE perdeu o enlace antes
-(Seções~\ref{sec:espnow-bancada} e~\ref{sec:tecnologia}). A escolha do
-hardware do nó central (outro ESP32 com um módulo LoRa ou um
-Raspberry Pi) continua em aberto. O alarme continua na borda nas duas
-versões. Arquiteturas de baixo custo com vários nós ESP32, cada um com a
-própria lógica de controle e o próprio atuador e trocando dados por
-publicação e assinatura, já foram validadas em automação residencial
-\cite{perezayala2025esp32}; o TermoLOG segue o mesmo princípio, com a
-diferença de que um nó central concentra a saída para a internet. A Figura~\ref{fig:arquitetura} mostra as duas versões lado a
-lado, camada por camada.
+O processamento fica no servidor por capacidade, e não por hábito. O nó
+de borda dorme 98,5\,\% do tempo em produção e vê só o próprio sensor; o
+servidor tem o histórico de todas as salas, pode trocar o modelo sem
+regravar placas e roda um modelo que não caberia no ESP32 (\DP{9}). O
+que fica na borda é o que precisa estar lá: a rajada e a mediana, que
+descartam a amostra ruim antes de gastar rádio (\DP{15}). O alarme local
+da AP1 saiu: quem decide a faixa é o servidor, e o aviso chega por
+notificação a quem pode agir (\DP{14}). Arquiteturas de baixo custo com
+vários nós ESP32 e um ponto de concentração já foram validadas em
+automação residencial \cite{perezayala2025esp32}; o TermoLOG segue o mesmo
+princípio, com o nó central como único ponto de saída para a internet.
 
-\begin{orientacao}
-Substitua pela figura da arquitetura. Um diagrama de blocos feito à mão
-e fotografado é aceitável; um diagrama que não mostra por onde o dado
-passa, não. Salve o arquivo em \texttt{figuras/} e ajuste o nome abaixo.
-\end{orientacao}
-
-% AP2: figura refeita com a camada de rede (gerada por
-% figuras/gera_figuras_ap2.py). A da AP1 continua em
+% AP3: figura refeita para o produto (figuras/gera_figuras_ap3.py). A da
+% AP2 continua em figuras/arquitetura-ap2.pdf, e a da AP1 em
 % figuras/arquiteturaCamadas.png.
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{figuras/arquitetura-ap2.pdf}
-\caption{Arquitetura do sistema em camadas: em cima, o que rodou na
-  campanha da AP2; embaixo, a arquitetura proposta para o produto}
+\includegraphics[width=\textwidth]{figuras/arquitetura-ap3.pdf}
+\caption{Arquitetura do TermoLOG na AP3, camada por camada. As setas
+  cheias são o caminho da leitura; a seta vermelha, o comando do
+  ar-condicionado; as pontilhadas, a leitura da API pelo painel e pelo
+  pipeline offline}
 \label{fig:arquitetura}
 \fonte{Elaborada pela equipe.}
 \end{figure}
@@ -188,7 +173,8 @@ gravado localmente.
   confiável.}
 \consequencia{Cada ciclo de leitura consome mais tempo acordado do que
   uma leitura única resolveria, o que entra diretamente no orçamento
-  de energia (Seção~\ref{sec:energia}).}
+  de energia (Seção~\ref{sec:energia}). \textbf{Revista na AP3}
+  (\DP{15}): a mediana de 5 foi levada ao nó do produto, e a EMA saiu.}
 \end{decisao}
 
 \begin{decisao}{Gerenciamento de energia entre leituras}
@@ -236,7 +222,9 @@ gravado localmente.
   não evitou retrabalho: o nó da AP1, em \emph{deep sleep}, não foi
   integrado à rede neste ciclo, e unir a leitura filtrada e o alarme
   ao \emph{firmware} de comunicação é a primeira tarefa do próximo
-  (\DP{6}, Cap.~\ref{cap:conclusao}).}
+  (\DP{6}, Cap.~\ref{cap:conclusao}). \textbf{Na AP3}, a decisão foi
+  levada até o fim: o nó de borda só lê, filtra e envia; a faixa, os
+  alertas, o detector e a previsão rodam no servidor (\DP{9}, \DP{14}).}
 \end{decisao}
 
 \subsection*{Decisões do Módulo 2}
@@ -292,7 +280,10 @@ que a equipe tomou de fato.
   opção (c), o testamento passa a ser do nó central; um nó de borda morto
   aparece como sala sem leitura. Esta decisão deixaria de valer se o
   ponto de instalação não tiver tomada e não houver nó central ao
-  alcance: aí a opção (a) volta, com a autonomia de cerca de 21~dias.}
+  alcance: aí a opção (a) volta, com a autonomia de cerca de 21~dias.
+  \textbf{Na AP3}, a opção (c) foi construída e rodou nas duas coletas: o
+  nó de borda acordou 1351 vezes, ficou \SI{9,14}{\second} acordado na
+  mediana e nunca precisou de WiFi (Seção~\ref{sec:coletas}).}
 \end{decisao}
 
 \begin{decisao}{Quem guarda o dado}
@@ -322,7 +313,247 @@ que a equipe tomou de fato.
   \emph{broker} não é guardado por ninguém, a menos que o nó tenha fila
   local (\RF{06}). O \emph{firmware} da campanha não tem: na fase
   degradada da campanha, cerca de 740 leituras deixaram de existir
-  (Seção~\ref{sec:qualidade}).}
+  (Seção~\ref{sec:qualidade}). \textbf{Na AP3}, a fila passou a existir,
+  na \emph{flash} do nó central: com a API fora do ar durante as 10,5 horas
+  da segunda coleta, as 636 leituras chegaram depois, todas aceitas
+  (\CT{21}).}
+\end{decisao}
+
+\subsection*{Decisões do Módulo 3}
+\phantomsection
+\addcontentsline{toc}{subsection}{Decisões do Módulo 3}
+
+As decisões abaixo foram tomadas entre 25/11 e 06/12. A \DP{8} (o rádio
+LoRa) fica na Seção~\ref{sec:tecnologia}, com a matriz de decisão. A
+numeração pula a DP-12, \enquote{modelo e ferramenta de treino}, que foi
+substituída pela \DP{17} antes de ser decidida.
+
+% A DP-8 está no Cap. 5; as caixas deste bloco começam na DP-9.
+\setcounter{decisao}{8}
+
+\begin{decisao}{Onde roda a inferência}
+\alternativas{(a) No nó de borda; (b) no nó central, que faz o papel de
+  \emph{gateway}; (c) no servidor; (d) em cascata, com uma regra simples
+  na borda e o modelo no servidor.}
+\criterio{Os cinco critérios da Aula~15: latência, custo do rádio,
+  conectividade, privacidade e capacidade.}
+\escolha{(c), no servidor: o detector de mudança brusca e a previsão rodam
+  no \emph{backend}, a cada lote recebido e a cada \SI{60}{\second}.}
+\evidencia{\textbf{Capacidade decide.} O modelo de previsão escolhido tem
+  8,7 milhões de parâmetros; em ponto flutuante de 32 bits, os pesos ocupam
+  cerca de \SI{35}{\mega\byte}, perto de nove vezes os \SI{4}{\mega\byte}
+  de \emph{flash} do ESP32 e mais de 60 vezes os \SI{520}{\kilo\byte} de
+  SRAM. O nó de borda passa 98,5\,\% do tempo em \emph{deep sleep} em
+  produção (\SI{9,14}{\second} acordado a cada \SI{600}{\second}, medido no
+  chip) e só vê o próprio sensor. \textbf{Latência não decide:} uma leitura
+  a cada \SI{10}{\minute} e um aviso de mudança com cerca de
+  \SI{9}{\minute} de atraso toleram segundos de rede. \textbf{O rádio não
+  muda:} a leitura já vai inteira ao servidor (12 bytes por janela),
+  porque a regra de faixa roda lá. \textbf{Privacidade} não pesa: a
+  temperatura de uma sala não é dado pessoal. \textbf{Conectividade} pesa
+  contra o servidor, mas pouco: sem rede também não há notificação, e as
+  leituras esperam na fila do nó central e chegam depois, com a hora da
+  medição (\CT{21}).}
+\consequencia{Não há modelo no ESP32, e a latência e a memória da
+  inferência são medidas no servidor (Seção~\ref{sec:custo-modelo}). O
+  modelo pode ser trocado sem regravar placas. O detector de mudança, que é
+  leve (15 leituras, \SI{60}{\byte}), caberia no nó de borda; ele fica no
+  servidor porque o ciclo do alerta (pendente, reconhecido, encerrado) vive
+  lá. Esta decisão deixaria de valer se a sala precisasse de aviso sem
+  rede: aí a regra da taxa, e não o modelo de previsão, iria para a borda.}
+\end{decisao}
+
+\begin{decisao}{Qual tarefa de aprendizado o sistema resolve}
+\alternativas{(a) Classificar o estado do ar-condicionado (ligado ou
+  desligado) com rótulos manuais; (b) só prever a temperatura (o plano de
+  25/11); (c) detectar anomalias sem rótulo; (d) duas tarefas: reconhecer
+  a mudança brusca, classificando cada leitura como estável, subindo ou
+  caindo, e prever a temperatura 30 minutos à frente.}
+\criterio{O que a farmacêutica precisa saber: que a sala começou a sair do
+  normal, enquanto isso acontece, e para onde a temperatura vai. Os dados
+  disponíveis: duas sessões, uma sala, 14 eventos anotados.}
+\escolha{(d). A detecção classifica cada leitura em três classes pela taxa
+  de variação (\DP{18}), e a previsão é uma regressão sobre a própria série
+  (\DP{17}).}
+\evidencia{A previsão sozinha, que era o plano de 25/11, não basta: nas
+  duas coletas, o modelo empata com a persistência (MAE 1,16 e
+  \SI{1,99}{\celsius}, contra 1,03 e \SI{2,07}{\celsius}), porque quase todo
+  o erro está nos 30 minutos depois de alguém ligar ou desligar o ar, e nada
+  na série avisa antes (Seção~\ref{sec:previsao}). Já a mudança, depois que
+  começa, é inconfundível: o pico da taxa nos eventos vai de 0,2 a
+  \SI{0,37}{\celsius\per\minute}, contra no máximo
+  \SI{0,15}{\celsius\per\minute} no ciclo do compressor. A classificação do
+  estado do ar com rótulo exigiria saber o estado a cada leitura, e o
+  painel só registra o comando enviado, não o estado do aparelho.}
+\consequencia{O aviso de mudança vem do detector, e a previsão fica como
+  informação no gráfico, com a faixa de incerteza. A métrica da detecção é
+  por evento (detectado na direção certa, alarme fora de evento e atraso),
+  e a da previsão é o erro em \si{\celsius} contra a persistência. Os
+  comandos do ar-condicionado não entram em nenhum dos dois modelos.}
+\end{decisao}
+
+\begin{decisao}{Período de produção e período de teste}
+\alternativas{\SI{600}{\second} em tudo; \SI{60}{\second} em tudo;
+  \SI{600}{\second} em produção e \SI{60}{\second} ou \SI{20}{\second} no
+  modo de teste.}
+\criterio{Autonomia em produção (\RNF{01}); quantidade de leituras para
+  avaliar em poucos dias de coleta; ver um degrau de poucos minutos
+  (Nyquist).}
+\escolha{\SI{600}{\second} em produção (\texttt{-D JANELA\_ENVIO\_S=600}) e
+  \SI{60}{\second} no modo de teste, o padrão do \emph{firmware}, usado nas
+  coletas e na apresentação. O horizonte e o contexto do modelo são dados
+  em tempo físico, e o passo é inferido das leituras.}
+\evidencia{A \SI{60}{\second}, o nó fica acordado 15,2\,\% do tempo
+  (\SI{9,14}{\second} por janela, medido); a \SI{600}{\second}, 1,5\,\%. A
+  \SI{60}{\second}, uma subida de \SI{6}{\minute} aparece com seis amostras;
+  a \SI{600}{\second}, cabe em uma. Uma coleta de 10 horas rende 600
+  leituras a \SI{60}{\second}, e 60 a \SI{600}{\second}.}
+\consequencia{Nas coletas, o nó de borda ficou no USB, e não na bateria.
+  Os parâmetros do detector valem para \SI{60}{\second}; a
+  \SI{600}{\second}, a janela de 15 minutos teria duas leituras, e a
+  configuração precisa mudar (janela de 60 min e mínimo de 4 leituras,
+  documentado no \texttt{README} do servidor), o que não foi avaliado.}
+\end{decisao}
+
+\setcounter{decisao}{12}
+
+\begin{decisao}{Base do \emph{firmware}}
+\alternativas{(a) O \enquote{\emph{firmware} unificado}, juntando o nó da
+  AP1 e o da campanha da AP2; (b) o \emph{firmware} do produto TermoLOG,
+  escrito em paralelo pela equipe, com as adaptações da AP3.}
+\criterio{O que já está pronto e testado em rede, fila, sono e relógio.}
+\escolha{(b): o \emph{firmware} do TermoLOG no \emph{commit}
+  \texttt{8b1ad35} (24/11), com dois \emph{patches} da AP3: o filtro da AP1
+  e o log estruturado.}
+\evidencia{O \emph{firmware} do produto já tinha LoRa com confirmação e três
+  tentativas, fila na \emph{flash} do nó central que sobrevive ao corte de
+  energia, NTP, HTTPS com certificado verificado, \emph{deep sleep} e
+  controle do ar por infravermelho. O nó da AP1 não tinha rede, e o da AP2
+  não tinha fila nem sono. Os dois \emph{patches} somaram
+  \SI{2308}{\byte} ao nó de borda e \SI{372}{\byte} ao nó central.}
+\consequencia{As etapas de construção do \emph{firmware} unificado saíram
+  do plano. Os números de comunicação da AP2 são do nó da campanha e não
+  se comparam com os da AP3.}
+\end{decisao}
+
+\begin{decisao}{Alarme local ou notificação do servidor}
+\alternativas{Buzzer e LED no nó, como na AP1; notificação do servidor por
+  Telegram e e-mail.}
+\criterio{Quem precisa saber do desvio e onde essa pessoa está; onde vive
+  a faixa da sala.}
+\escolha{Sem alarme local. O servidor decide a faixa e notifica por
+  Telegram e e-mail.}
+\evidencia{A faixa é editada no painel e guardada no banco: o nó de borda
+  não a conhece. O alarme local só seria ouvido por quem estivesse na sala,
+  e a farmacêutica responde por uma farmácia e uma filial
+  (Cap.~\ref{cap:problema}). O buzzer também custava
+  \SI{35}{\milli\ampere} estimados por pulso.}
+\consequencia{O \RF{03}, o \RF{04} e o \RNF{02} da AP1 foram revistos
+  (Cap.~\ref{cap:requisitos}). Sem rede, não há aviso; as leituras esperam
+  na fila do nó central.}
+\end{decisao}
+
+\begin{decisao}{Filtro do nó do produto}
+\alternativas{(a) Média de 5 leituras espaçadas, como no \emph{firmware}
+  original do TermoLOG; (b) mediana de 5 seguida de EMA, como na AP1;
+  (c) mediana de 5 amostras em rajada, sem EMA.}
+\criterio{Rejeitar uma amostra ruim sem atrasar o alerta do servidor, que
+  decide pelo valor recebido.}
+\escolha{(c): cinco amostras a \SI{2,1}{\second}, exigindo ao menos três
+  válidas; o nó envia a mediana.}
+\evidencia{A EMA com $\alpha = 0{,}30$ leva de 2 a 3 ciclos para acompanhar
+  um degrau, de 20 a \SI{30}{\minute} a \SI{600}{\second}. Nos dados da AP2
+  ela não tinha o que suavizar: nenhum pico isolado acima de
+  \SI{0,3}{\celsius} em 1213 leituras, e ruído entre leituras de
+  $\sigma \approx \SI{0,03}{\celsius}$. Nas coletas da AP3, a rajada provou
+  seu valor: em 26 das 1351 rajadas, uma amostra se afastou mais de
+  \SI{0,3}{\celsius} da mediana (até \SI{0,5}{\celsius}) e foi descartada
+  pela mediana, sem chegar ao servidor (\CT{23}).}
+\consequencia{O nó fica \SI{9,14}{\second} acordado por janela, e esse
+  tempo entra no orçamento de energia (Apêndice~\ref{ap:energia}). A
+  janela mínima subiu de 10 para \SI{15}{\second}.}
+\end{decisao}
+
+\begin{decisao}{Onde fica o código do produto}
+\alternativas{(a) Submódulo do repositório do TermoLOG; (b)
+  \emph{subtree}; (c) tudo no repositório do TermoLOG; (d) repositórios
+  separados, com \emph{patches}; (e) uma cópia do TermoLOG dentro do
+  repositório da equipe.}
+\criterio{Congelar num único \emph{commit} tudo o que foi testado
+  (\emph{firmware}, servidor, dados e relatório) sem depender de outro
+  repositório.}
+\escolha{(e): o TermoLOG do \emph{commit} \texttt{8b1ad35} copiado para
+  \texttt{termolog/}, com a licença MIT e a origem em
+  \texttt{termolog/ORIGEM.md}. Os \emph{patches} ficam em
+  \texttt{firmware/termolog-adaptacoes/} como registro.}
+\evidencia{Com a cópia, um único \emph{commit} do repositório da equipe
+  fixa o \emph{firmware} dos dois nós, o servidor com a previsão e o
+  detector, os dados e os \emph{scripts}. O submódulo exigiria um
+  \emph{pull request} no TermoLOG para cada mudança.}
+\consequencia{As duas cópias divergem a partir de \texttt{8b1ad35}. As rotas
+  novas da API ficam documentadas na wiki do repositório da equipe
+  (\texttt{Contrato-de-API-AP3}).}
+\end{decisao}
+
+\begin{decisao}{Modelo pré-treinado em vez de um modelo treinado na sala}
+\alternativas{(a) Regressão linear com atrasos, treinada nas coletas; (b)
+  árvore ou rede pequena (MLP), treinadas nas coletas; (c) ajuste fino de
+  um modelo pronto; (d) modelo pré-treinado em muitas séries, usado sem
+  treino (\emph{zero-shot}): Chronos-Bolt \cite{ansari2024chronos,chronosbolt2024}; TimesFM e TTM foram olhados e descartados pelo tamanho
+  e pelo contexto mínimo.}
+\criterio{Generalizar para outras salas, e não só para a sala de teste;
+  funcionar desde a primeira hora de uma sala nova; dar uma faixa de
+  incerteza.}
+\escolha{(d): Chronos-Bolt, só com a série de temperatura, prevendo os
+  quantis 10\,\%, 50\,\% e 90\,\% em $t + \SI{30}{\minute}$. No painel, o
+  tamanho \emph{tiny}.}
+\evidencia{\textbf{Treinar aqui ensinaria a sala, e não a tarefa.} Todos os
+  dados vêm de uma sala, um ar-condicionado e um ponto de instalação. Um
+  modelo treinado neles aprenderia a curva de resfriamento daquele cômodo
+  e erraria na farmácia, que tem outro volume, outro aparelho e outra
+  ocupação. O modelo pré-treinado aprendeu com milhares de séries de
+  domínios diferentes e não viu nenhum dado da sala, então não há como ele
+  ter decorado o teste. Nas duas coletas, ele empata com a persistência
+  (razão de 1,13 e 0,96) e erra o mesmo que o tamanho \emph{base}, que é 24
+  vezes maior (Seção~\ref{sec:previsao}). Na prática, a otimização foi
+  escolher o menor modelo que não piora o erro (Seção~\ref{sec:otimizacao}).}
+\consequencia{Não há fase de treino nem risco de vazamento do treino para o
+  teste. O que a equipe calibrou com dados foi só o limiar do detector, e
+  por isso ele foi validado de uma sessão para a outra (\DP{18}). O
+  \texttt{torch} entra na imagem do servidor só quando o Chronos está
+  ligado (\SI{2,12}{\giga\byte} contra a imagem sem ele). A previsão é só
+  informativa: não aciona o ar nem os alertas.}
+\end{decisao}
+
+\begin{decisao}{Detector de mudança brusca}
+\alternativas{(a) Taxa de variação de Theil-Sen \cite{sen1968} numa janela
+  móvel, com limiar; (b) Page-Hinkley, um CUSUM com referência adaptativa
+  \cite{page1954}; (c) CUSUM contra a média da faixa (\SI{23}{\celsius});
+  (d) \enquote{surpresa}: alarme quando a leitura cai fora da faixa
+  prevista 30 minutos antes.}
+\criterio{Detectar na direção certa os eventos de liga e desliga do ar;
+  não alarmar com o ciclo do compressor; atraso pequeno; poucos parâmetros
+  e cálculo leve.}
+\escolha{(a): inclinação de Theil-Sen das leituras dos últimos 15 minutos,
+  com pelo menos 8 leituras cobrindo 80\,\% da janela; alerta
+  \enquote{subindo} ou \enquote{caindo} quando a taxa passa de
+  \SI{0,17}{\celsius\per\minute}, um por episódio.}
+\evidencia{Nas duas coletas (14 eventos), a taxa com
+  \SI{0,17}{\celsius\per\minute} acertou os 14 na direção certa, sem nenhum
+  alarme fora de evento, com atraso mediano de \SI{9,0}{\minute}. O limiar
+  anterior, de \SI{0,05}{\celsius\per\minute}, também acertava os 14, mas
+  dava 32 alarmes falsos com o compressor ciclando. O Page-Hinkley acertou
+  os 14 com 2 alarmes fora de evento e cerca de \SI{12}{\minute} de atraso.
+  O CUSUM contra \SI{23}{\celsius} mediu o nível da sala, e não a mudança, e
+  a surpresa perdeu eventos e errou a direção. Escolhido numa sessão e
+  testado na outra, o limiar de 0,17 acertou os 11 eventos da sessão de
+  teste, sem alarme falso (Seção~\ref{sec:deteccao}).}
+\consequencia{O alerta aparece no painel e nos relatórios, mas não é
+  notificado por Telegram nem por e-mail, para não somar alarmes a um
+  limiar validado com 14 eventos. A taxa de 0,17 só vê mudanças fortes:
+  degraus moderados, como uma subida de \SI{0,11}{\celsius\per\minute},
+  passam. O Page-Hinkley fica registrado como alternativa para quando
+  mudanças moderadas também importarem.}
 \end{decisao}
 
 \section{Mapa de barramento}
@@ -351,6 +582,15 @@ de pino: o dado do DHT22 precisa também escrever, o que descarta de
 saída os pinos \texttt{A2}--\texttt{A5} (só entrada) como candidatos,
 além dos pinos de \emph{strapping} de boot (\texttt{GPIO2},
 \texttt{GPIO12}) listados entre as armadilhas da Aula~03.
+
+\noindent\textbf{Na AP3.} O nó de borda ganhou o rádio LoRa, um módulo
+SX1276/RFM95 no barramento SPI (SCK 18, MISO 19, MOSI 23, seleção por NSS
+no GPIO5, RST no GPIO4 e interrupção DIO0 no GPIO2), e o LED infravermelho
+do ar-condicionado no GPIO17, com um transistor NPN. O conflito novo foi
+de pino ocupado: o RST do LoRa usa o GPIO4, onde ficava o dado do DHT22
+na AP1, e o sensor foi para o GPIO22. O buzzer e o LED de alarme saíram
+(\DP{14}). O nó central usa o mesmo módulo LoRa, nos mesmos pinos, e o
+WiFi interno. O mapa atualizado está no Apêndice~\ref{ap:barramento}.
 
 \section{Orçamento de energia}
 \label{sec:energia}
@@ -397,46 +637,60 @@ MQTT da campanha, o ciclo de rádio fica 1,39 vez mais longo na mediana
 valem para o nó a bateria; o nó da campanha ficou ligado à USB, sempre
 conectado (\DP{6}), e a corrente dele não foi medida.
 
+\noindent\textbf{Na AP3, com o tempo acordado medido no chip.} O nó do
+produto não associa ao WiFi nem faz TLS: ele acorda, lê a rajada, manda 12
+bytes por LoRa, espera a confirmação e dorme. O log \texttt{[C]} das duas
+coletas mede esse tempo em cada janela: \SI{9,14}{\second} na mediana e
+\SI{11,14}{\second} no máximo, em 1351 janelas (\CT{24}). Com esse tempo e
+as correntes de folha de dados, o consumo a \SI{600}{\second} fica em
+cerca de \SI{65}{\mAh}/dia, e a autonomia estimada em \textbf{32 dias},
+acima dos 30 do \RNF{01}. O LoRa custa pouco: os 12 bytes ficam
+\SI{41}{\milli\second} no ar e somam menos de \SI{0,6}{\mAh}/dia, contando
+a espera da confirmação. O \emph{deep sleep} volta a dimensionar o
+sistema, com 73\,\% do consumo. No modo de teste, a \SI{60}{\second}, o
+consumo seria de cerca de \SI{216}{\mAh}/dia (10 dias): por isso as coletas
+rodaram com o nó no USB. A conta está no Apêndice~\ref{ap:energia}; a
+corrente da bateria não foi medida.
+
 \section{Lista de materiais}
 \label{sec:bom}
 
 \begin{table}[H]
 \centering
-\caption{Lista de materiais do protótipo}
+\caption{Lista de materiais do produto na AP3}
 \label{tab:bom}
 \footnotesize
-\begin{tabular}{@{}L{5.2cm}C{1.6cm}R{2.4cm}R{2.6cm}L{2.0cm}@{}}
+\begin{tabular}{@{}L{5.6cm}C{1.2cm}R{2.4cm}R{2.6cm}L{2.0cm}@{}}
 \toprule
 \textbf{Item} & \textbf{Qtd.} & \textbf{Unitário (R\$)} & \textbf{Total (R\$)} & \textbf{Origem} \\
 \midrule
+\multicolumn{5}{@{}l}{\emph{Nó de borda (um por sala)}} \\
 Placa ESP32 WROOM (D1 R32) & 1 & 39,00 & 39,00 & compra \\
 Sensor DHT22 / AM2302      & 1 & 39,90 & 39,90 & compra \\
-Resistor 10\,k$\Omega$ (pull-up do dado) & 1 & 0,50 & 0,50 & compra \\
-Resistores 100\,k$\Omega$ (divisor de \texttt{VBAT}, opcional) & 2 & 0,50 & 1,00 & compra \\
-LED de status & 1 & 0,50 & 0,50 & compra \\
-Buzzer ativo (alarme sonoro) & 1 & 5,00 & 5,00 & compra \\
-LED infravermelho 3\,mm (reserva de estoque para módulo futuro) & 1 & 2,00 & 2,00 & compra \\
-Receptor infravermelho TL1838/TI1838 (reserva de estoque para módulo futuro) & 1 & 1,90 & 1,90 & compra \\
-Transistor BC548 (reserva de estoque para módulo futuro) & 2 & 0,20 & 0,40 & compra \\
-Protoboard e jumpers & 1 & 15,00 & 15,00 & compra \\
+Módulo LoRa SX1276/RFM95, \SI{915}{\mega\hertz} & 1 & 40,00 a 60,00 & 40,00 a 60,00 & \estimativa \\
+Resistor 10\,k$\Omega$ (\emph{pull-up} do dado) & 1 & 0,50 & 0,50 & compra \\
+LED infravermelho \SI{940}{\nano\metre}, transistor BC548 e resistores & 1 & 3,20 & 3,20 & compra \\
+Protoboard e \emph{jumpers} & 1 & 15,00 & 15,00 & compra \\
 \midrule
-\multicolumn{3}{@{}r}{\textbf{Total do protótipo montado}} & \textbf{105,20} & \\
+\multicolumn{3}{@{}r}{\textbf{Total do nó de borda}} & \textbf{137,60 a 157,60} & \\
+\multicolumn{3}{@{}r}{\textbf{Sem protoboard (placa definitiva)}} & \textbf{122,60 a 142,60} & \\
 \midrule
-Módulo LoRa (\SI{915}{\mega\hertz}; encomendado, não chegou a tempo) & 1 & 40,00 a 60,00 & 40,00 a 60,00 & \estimativa \\
-\multicolumn{3}{@{}r}{\textbf{Total com o módulo LoRa}} & \textbf{145,20 a 165,20} & \\
+\multicolumn{5}{@{}l}{\emph{Nó central (um por estabelecimento, na tomada)}} \\
+Placa ESP32 WROOM (D1 R32) & 1 & 39,00 & 39,00 & compra \\
+Módulo LoRa SX1276/RFM95, \SI{915}{\mega\hertz} & 1 & 40,00 a 60,00 & 40,00 a 60,00 & \estimativa \\
+\midrule
+\multicolumn{3}{@{}r}{\textbf{Total do nó central}} & \textbf{79,00 a 99,00} & \\
 \bottomrule
 \end{tabular}
-\fonte{Elaborada pela equipe, com base nos preços de referência do README do firmware. O preço do módulo LoRa é a faixa da matriz de 22/09 (RFM95/SX1276), e não o valor pago.}
+\fonte{Elaborada pela equipe, com os preços de referência do README do \emph{firmware}. O preço do módulo LoRa é a faixa da matriz de 22/09, e não o valor pago. O buzzer e o LED de alarme da AP1 saíram do produto (\DP{14}); o LED infravermelho, que era reserva de estoque, passou a ser usado no controle do ar-condicionado.}
 \end{table}
 
-Mesmo com o buzzer já orçado, o protótipo montado (R\$\,105,20) cabe
-com folga no teto de \RNF{03} (R\$\,150,00 por sala). A folga some com
-o rádio do produto: o módulo LoRa (\DP{8}) custa de R\$\,40 a 60, e o
-ponto passa a R\$\,145,20 a 165,20. Sem os itens de reserva de estoque
-(R\$\,4,30), que não fazem parte do nó, fica em R\$\,140,90 a 160,90:
-no limite do teto, ou acima dele. O \RNF{03} está atendido pelo nó que
-existe hoje, e precisa ser conferido com o preço real do módulo quando
-ele chegar; a protoboard e os \emph{jumpers} (R\$\,15,00), que uma placa
-definitiva substituiria, são a primeira folga a buscar. Mesmo no pior
-caso, o custo por ponto continua cerca de vinte vezes menor que o dos
-concorrentes comerciais da Cap.~\ref{cap:problema}.
+O nó de borda do produto custa de R\$\,137,60 a 157,60 com protoboard, e
+de R\$\,122,60 a 142,60 numa placa definitiva: dentro do teto do
+\RNF{03} (R\$\,150,00) na placa definitiva, e no limite com a protoboard.
+O nó central, de R\$\,79,00 a 99,00, é um só por estabelecimento e se
+divide entre as salas: numa farmácia com uma sala de manipulação e um
+freezer, soma cerca de R\$\,40 a 50 a cada ponto. Mesmo no pior caso, com
+protoboard e o nó central inteiro para uma sala só (R\$\,256,60), o custo
+por ponto continua mais de dez vezes menor que o dos concorrentes
+comerciais da Cap.~\ref{cap:problema}.

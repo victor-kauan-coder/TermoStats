@@ -1,16 +1,17 @@
 # TermoStats · equipe 01
 
-## AP3 (em andamento, entrega em 07/12/2026): previsão da temperatura
+## AP3 (entrega em 07/12/2026): detecção de mudança brusca e previsão da temperatura
 
-Na AP3, o servidor do produto **prevê a temperatura de cada sala 30 minutos à frente** a partir das leituras anteriores. O modelo é pronto e usado sem treino: o Chronos-Bolt, comparado com a persistência e a tendência (DP-17). Os planos estão nos `AP3-*.md`, e a documentação está na [wiki](https://github.com/victor-kauan-coder/TermoStats/wiki).
+Na AP3, o servidor do produto **prevê a temperatura de cada sala 30 minutos à frente** a partir das leituras anteriores. O modelo é pronto e usado sem treino: o Chronos-Bolt, comparado com a persistência e a tendência (DP-17). O servidor também **detecta a mudança brusca** de temperatura (taxa de Theil-Sen dos últimos 15 min, limiar de 0,17 °C/min, DP-18), calibrada numa coleta e validada na outra. O relatório da AP3 está em `docs/`. Os planos estão nos `AP3-*.md`, e a documentação está na [wiki](https://github.com/victor-kauan-coder/TermoStats/wiki).
 
 | Pasta | O que tem |
 |---|---|
 | `termolog/` | cópia do TermoLOG `8b1ad35` (backend, frontend, firmware) com as adaptações da AP3; ver [termolog/ORIGEM.md](termolog/ORIGEM.md). O repositório do TermoLOG não é alterado |
 | `termolog/backend/previsoes/` | previsão no servidor: tarefa de fundo, tabela `previsoes`, rotas `GET /salas/{id}/previsao` e `GET /sensores/{id}/previsoes` |
-| `previsao/` | `avaliar.py`: avaliação offline (origem rolante, validação e teste no tempo, MAE/RMSE/erro máximo contra os baselines) |
+| `previsao/` | `avaliar.py`: avaliação offline da previsão (origem rolante, validação e teste no tempo, MAE/RMSE/erro máximo contra os baselines); `detectar.py`: os quatro detectores de mudança brusca; `grade_taxa.py`: grade de 45 combinações da taxa; `validacao_sessao.py`: calibra numa coleta e testa na outra |
+| `dados/coleta_ap3/`, `dados/coleta_ap3_2/` | as duas coletas da AP3 (30/11 e 05/12): logs seriais, eventos anotados, série limpa, saídas e análises em `.md` |
 | `integracao/importar_api.py` | traz as leituras da API para o formato do gravador |
-| `pipeline/` | limpeza e sincronização (`limpar.py`, `sincronizar.py`) |
+| `pipeline/` | limpeza e sincronização (`limpar.py`, `sincronizar.py`); `resumo_coleta.py`: números do chip, do enlace LoRa e da série de uma coleta |
 | `firmware/termolog-adaptacoes/` | patches do firmware, já aplicados em `termolog/`; ficam como registro |
 
 **Rodar o servidor** (Docker Desktop):
@@ -30,6 +31,15 @@ python integracao/importar_api.py --api http://localhost:8000 --email EMAIL --se
     --inicio "AAAA-MM-DD HH:MM:SS" --fim "AAAA-MM-DD HH:MM:SS" dados/coleta
 python pipeline/limpar.py dados/coleta
 python previsao/avaliar.py dados/coleta/saida/leituras.csv --validacao-ate "AAAA-MM-DD HH:MM"
+```
+
+**Números de uma coleta, detector e validação por sessão:**
+
+```bash
+python pipeline/resumo_coleta.py dados/coleta_ap3       # tempo acordado, LoRa, fila, completude
+python previsao/grade_taxa.py                            # precisa do matplotlib (via detectar.py)
+python previsao/validacao_sessao.py
+python docs/figuras/gera_figuras_ap3.py                  # figuras do relatório (matplotlib)
 ```
 
 O Chronos no `avaliar.py` precisa do `previsao/requirements.txt` (torch só de CPU, Python 3.12 a 3.14). Os baselines usam só a biblioteca padrão.

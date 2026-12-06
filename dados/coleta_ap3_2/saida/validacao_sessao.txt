@@ -1,0 +1,14 @@
+grade: 45 combinacoes (/home/luanderson/Documents/UFPI/Computacionais/TermoStats/dados/coleta_ap3_2/saida/grade_taxa.csv)
+
+calibracao: coleta 1 (30/11, 3 eventos, com ciclo do compressor)
+  escolhido: limiar 0.17 C/min, janela 15 min, persistencia 1
+  na calibracao: 3/3 na direcao certa, 0 fora de evento, atraso mediano 8.9 min
+teste: coleta 2 (05/12, 11 eventos, sem ciclo do compressor)
+  no teste:      11/11 na direcao certa, 0 fora de evento, atraso mediano 9.0 min
+
+calibracao: coleta 2 (05/12, 11 eventos, sem ciclo do compressor)
+  escolhido: limiar 0.05 C/min, janela 15 min, persistencia 1
+  na calibracao: 11/11 na direcao certa, 0 fora de evento, atraso mediano 6.4 min
+teste: coleta 1 (30/11, 3 eventos, com ciclo do compressor)
+  no teste:      3/3 na direcao certa, 32 fora de evento, atraso mediano 7.0 min
+

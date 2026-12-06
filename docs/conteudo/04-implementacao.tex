@@ -13,45 +13,258 @@ se alguém com o repositório e este capítulo na mão não conseguir montar
 e rodar o sistema, falta coisa aqui.
 \end{orientacao}
 
-Este capítulo descreve \textbf{dois \emph{firmwares}}. O primeiro é o
-nó da AP1, \texttt{esp32\_dht22.ino}, que lê, filtra e alarma, mas não
-publica. Em relação à primeira versão dele, três coisas mudaram e são
-detalhadas aqui: o intervalo entre
-leituras e os limiares de faixa deixaram de ser constantes de
-compilação e passaram a ser \textbf{parâmetros gravados em memória
-não-volátil} (biblioteca \texttt{Preferences}); o \textbf{alarme local}
-(buzzer ativo + LED) foi integrado ao \emph{firmware}; e, enquanto a
-leitura está fora da faixa, o nó passa a acordar em um
-\textbf{intervalo mais curto} do que o de rotina. O custo de cada uma
-dessas mudanças em tempo acordado e em energia é declarado nas seções
-correspondentes.
+Na AP3, este capítulo descreve \textbf{o produto inteiro}, como ele rodou
+nas duas coletas: o nó de borda, o nó central, o servidor com o detector e
+a previsão, e o painel. O \emph{firmware} dos dois nós e o servidor vêm do
+TermoLOG, escrito em paralelo pela equipe, no \emph{commit}
+\texttt{8b1ad35}, copiado para a pasta \texttt{termolog/} do repositório
+(\DP{13}, \DP{16}). Sobre ele, a AP3 acrescentou dois \emph{patches} de
+\emph{firmware} (o filtro da AP1 e o log estruturado), o módulo de
+previsão e o alerta de mudança brusca no servidor, e a previsão no gráfico
+do painel. Os \emph{firmwares} da AP1 e da AP2, que não rodam mais no
+produto, ficam descritos na Seção~\ref{sec:versoes-anteriores}, como
+histórico.
 
-O segundo é o \emph{firmware} de comunicação, construído na AP2 à
-parte, sobre o nó MQTT do Lab~03 (Seção~\ref{sec:firmware-com}, branch
-\texttt{lab3}): o nó entra no WiFi, acerta o relógio por NTP, conecta ao
-\emph{broker} por TLS deixando um testamento \texttt{offline}, publica
-\texttt{online} retido, assina o próprio tópico de configuração e
-publica cada leitura no contrato de dados da
-Seção~\ref{sec:contrato-dados}, com QoS~1. Em relação ao sketch-base, a
-equipe trocou o sensor do exemplo (um MPU6050 em I\textsuperscript{2}C)
-pelo DHT22 no \texttt{GPIO4}, o mesmo pino da AP1, com a biblioteca
-DHTesp; definiu a equipe e o nó (\texttt{eq01}, \texttt{no02}); e
-passou o monitor serial de 9600 para \SI{115200}{\baud}, a velocidade que
-o roteiro do Lab~03 manda usar.
-\textbf{Esse \emph{firmware} não tem} a leitura filtrada da AP1 (mediana
-de 5 amostras e EMA), o alarme local, a configuração na NVS, o
-\emph{deep sleep}, o \texttt{boot} nem fila local: foi ele que rodou na
-campanha, alimentado pela USB (\DP{6}). As seções de montagem, filtragem
-e decisão de alarme abaixo descrevem o nó da AP1 (\texttt{esp32\_dht22.ino}),
-que não rodou na campanha; unir as duas versões fica para o próximo
-ciclo (Cap.~\ref{cap:conclusao}). No fim da Seção~\ref{sec:firmware-com},
-dois \emph{firmwares} de bancada completam o quadro: o ciclo HTTP de um
-nó que dorme entre leituras (Seção~\ref{sec:firmware-http}) e o enlace
-ESP-NOW e BLE entre um nó de borda e um nó central, montado no lugar do
-LoRa enquanto o módulo não chegava (Seção~\ref{sec:espnow-bancada}), os
-dois com o DHT22 no mesmo \texttt{GPIO4}.
+\section{Montagem dos nós do produto}
+\label{sec:montagem-ap3}
 
-\section{Montagem}
+\begin{table}[H]
+\centering
+\caption{Ligações dos dois nós do produto}
+\label{tab:ligacoes-ap3}
+\footnotesize
+\begin{tabular}{@{}L{3.6cm}L{4.2cm}L{6.0cm}@{}}
+\toprule
+\textbf{Peça} & \textbf{Ligação no ESP32} & \textbf{Observação} \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Nó de borda}} \\
+DHT22 (dado) & GPIO22, \emph{pull-up} de 10\,k$\Omega$ até 3V3 & saiu do GPIO4 da AP1, que agora é o RST do LoRa \\
+Módulo LoRa SX1276/RFM95 & SPI: SCK 18, MISO 19, MOSI 23; NSS 5, RST 4, DIO0 2 & \SI{915}{\mega\hertz}, antena de fio; +17\,dBm \\
+LED infravermelho \SI{940}{\nano\metre} & GPIO17, por transistor NPN & comandos do ar-condicionado vindos do painel \\
+Alimentação & USB nas coletas; 18650 em produção & a \SI{60}{\second}, o nó fica acordado 15\,\% do tempo \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Nó central}} \\
+Módulo LoRa SX1276/RFM95 & os mesmos pinos do nó de borda & recebe, confirma e guarda; +17\,dBm \\
+WiFi interno & --- & HTTPS até a API \\
+Alimentação & tomada (USB) & fica sempre ligado \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com base no \texttt{README.md} de \texttt{termolog/} e nas constantes de \texttt{no\_borda.ino} e \texttt{no\_central.ino}.}
+\end{table}
+
+\section{Firmware do nó de borda}
+\label{sec:firmware-borda}
+
+O nó de borda (\texttt{termolog/firmware/termolog/no\_borda}) roda tudo
+dentro do \texttt{setup()} e volta ao \emph{deep sleep}: não há
+\texttt{loop()} em produção. Cada despertar é uma janela:
+
+\begin{enumerate}
+  \item \textbf{Rajada e mediana} (\emph{patch} 0001, \DP{15}): cinco
+    leituras do DHT22, separadas por \SI{2,1}{\second}. Leitura que volta
+    NaN ou fora de $-40$ a \SI{80}{\celsius} e 0 a 100\,\% não conta. Com
+    três ou mais válidas, o nó calcula a mediana de cada grandeza; com
+    menos, a janela é falha e nada é enviado.
+  \item \textbf{Envio por LoRa}: um pacote binário de 12 bytes (versão,
+    tipo, identificador do sensor em 4 bytes, \texttt{seq} em 2 bytes,
+    temperatura e umidade $\times 10$ em 2 bytes cada), com CRC. O nó
+    espera a confirmação do nó central por até \SI{1}{\second} e tenta até
+    três vezes, com espera aleatória entre as tentativas. A
+    \texttt{seq} fica na memória RTC e só serve para o nó central
+    descartar reenvios.
+  \item \textbf{Comandos do ar-condicionado}: a confirmação pode trazer um
+    comando pendente do painel (ligar, desligar, ajustar), que o nó emite
+    pelo LED infravermelho com a biblioteca IRremoteESP8266. O nó guarda o
+    identificador do último comando para não emiti-lo duas vezes.
+  \item \textbf{Log e sono}: o nó imprime a linha \texttt{[C]} da janela,
+    põe o LoRa para dormir e entra em \emph{deep sleep} pelo resto da
+    janela.
+\end{enumerate}
+
+O \emph{patch} 0002 acrescentou o \textbf{log estruturado} que alimenta os
+testes deste ciclo, com pares \texttt{chave=valor}:
+
+\begin{lstlisting}[style=terminal, caption={Linha [C] de uma janela do nó de borda (coleta 1, 30/11 às 18:55)}, label={lst:linha-c}]
+[C] t_ms=189554 boot=2 ciclo=4 seq=4 validas=5 t_c=22.7 u_pct=34.1
+    tentativas=1 ack=1 acordado_ms=9132
+    amostras_t=22.7;22.7;22.7;22.7;22.7 amostras_u=34.1;34.2;34.1;34.0;33.9
+\end{lstlisting}
+
+A linha traz as cinco amostras brutas, o número de válidas, as tentativas
+de envio, a confirmação e o tempo acordado medido pelo próprio chip. O nó
+também imprime linhas \texttt{[E]} para eventos (falha do DHT, falha
+persistente depois de três janelas, confirmação perdida, rádio reiniciado,
+comando de infravermelho) e guarda na NVS um contador \texttt{boot}, que só
+sobe quando o despertar não vem do \emph{deep sleep}. O \emph{hash} do
+\emph{commit} gravado entra no build (\texttt{-D COMMIT}). Os dois
+\emph{patches} somaram \SI{2308}{\byte} ao programa e nada à RAM global,
+porque as variáveis novas ficam na RTC ou na pilha.
+
+O período vem do build: \texttt{JANELA\_ENVIO\_S} é \SI{60}{\second} por
+padrão (o modo de teste das coletas) e \SI{600}{\second} em produção
+(\texttt{-D JANELA\_ENVIO\_S=600}), com mínimo de \SI{15}{\second} para
+caber a rajada e três tentativas.
+
+\section{Firmware do nó central}
+\label{sec:firmware-central}
+
+O nó central (\texttt{no\_central}) fica na tomada, com o LoRa sempre
+ouvindo no núcleo 1 e o envio à API no núcleo 0, para o HTTPS não travar a
+recepção.
+
+\begin{itemize}
+  \item \textbf{Confirmação depois de guardar.} A confirmação ao nó de
+    borda só sai depois de a leitura estar gravada. Um reenvio, reconhecido
+    pela última \texttt{seq} de cada sensor, é confirmado e descartado.
+  \item \textbf{Hora.} O nó central põe em cada leitura a hora do NTP no
+    recebimento. Sem hora, ele segura até 256 leituras na RAM e as grava
+    quando o relógio acerta: nenhuma leitura sai sem hora.
+  \item \textbf{Fila na \emph{flash}.} As leituras vão para lotes de até
+    100 em arquivos do LittleFS, cada um com um identificador UUID gravado
+    no arquivo. O lote só é apagado quando a API responde 201; o reenvio
+    leva o mesmo UUID, e a API não grava duas vezes. A fila sobrevive ao
+    corte de energia e descarta os lotes mais antigos só acima de 85\,\% de
+    uso da \emph{flash}, com aviso na serial.
+  \item \textbf{Envio.} A cada \SI{30}{\second}, \texttt{POST
+    /gateways/\{id\}/leituras} por HTTPS, com o certificado do servidor
+    verificado e a chave de API do \emph{gateway}. Recusa 4xx põe o nó em
+    espera crescente, de \SI{30}{\second} a \SI{5}{\minute}, sem apagar a
+    fila. Sem leituras por \SI{60}{\second}, ele manda um \emph{heartbeat}.
+  \item \textbf{Log.} Uma linha \texttt{[R]} por pacote, com o RSSI, o SNR
+    e se a leitura era repetida e foi guardada.
+\end{itemize}
+
+\section{Servidor, painel e notificação}
+\label{sec:servidor}
+
+O servidor (\texttt{termolog/backend}) é uma API em FastAPI com banco
+PostgreSQL, em contêineres Docker. Leituras e alertas não podem ser
+alterados nem apagados: gatilhos no banco recusam \texttt{UPDATE} e
+\texttt{DELETE}. A cada lote recebido, a API:
+
+\begin{enumerate}
+  \item grava as leituras em ordem cronológica;
+  \item compara cada leitura com a faixa da sala e abre um alerta de faixa
+    quando ela sai; há no máximo um alerta pendente por sala e tipo, que
+    alguém reconhece e depois encerra com a ação corretiva;
+  \item notifica o alerta de faixa por e-mail (SMTP com STARTTLS) e por
+    Telegram, depois de responder ao lote; cada tentativa fica registrada,
+    e a falha de um canal não afeta o outro;
+  \item calcula a taxa de variação de cada leitura e abre o alerta de
+    \textbf{mudança brusca} quando ela passa do limiar
+    (\texttt{alertas/mudanca.py}, \DP{18}).
+\end{enumerate}
+
+\noindent\textbf{Alerta de mudança brusca.} A taxa é a inclinação de
+Theil-Sen \cite{sen1968}, a mediana das inclinações entre todos os pares
+de leituras do sensor nos últimos \SI{15}{\minute}, em
+\si{\celsius\per\minute}. A mediana não se deixa levar pelos degraus de
+\SI{0,1}{\celsius} do DHT22. Ela só é calculada com pelo menos 8 leituras
+cobrindo 80\,\% da janela: logo depois de o sensor ligar, ou de uma
+lacuna, uma janela curta que pega meio ciclo do compressor daria taxa alta
+sem a sala estar mudando. Quando $|\text{taxa}| > \SI{0,17}{\celsius\per\minute}$,
+a leitura abre um alerta \texttt{temperatura\_subindo} ou
+\texttt{temperatura\_caindo}, só se a leitura anterior ainda não estava no
+mesmo sentido: um alerta por episódio. O alerta segue o mesmo ciclo dos
+outros, mas não é notificado. Limiar, janela e mínimo de leituras vêm de
+variáveis de ambiente (\texttt{MUDANCA\_*}), e a migration \texttt{0023}
+acrescenta os dois tipos à tabela de alertas.
+
+\noindent\textbf{Previsão} (\texttt{previsoes/}, migration
+\texttt{0022}). Uma tarefa de fundo roda a cada \SI{60}{\second}; um
+\emph{advisory lock} do PostgreSQL garante que só um processo da API
+prevê por rodada. Para cada sensor com leitura nova, ela:
+
+\begin{enumerate}
+  \item monta o contexto: as leituras das últimas \SI{24}{\hour} numa grade
+    regular ancorada na última leitura, com o passo inferido das próprias
+    leituras (mediana dos intervalos); a lacuna entra como valor ausente,
+    \textbf{nunca interpolado};
+  \item converte o horizonte de 30 minutos em passos (30 a
+    \SI{60}{\second}, 3 a \SI{600}{\second}), para o mesmo modelo servir às
+    duas taxas;
+  \item prevê com o modelo configurado (\texttt{PREVISAO\_MODELO}):
+    persistência, tendência dos últimos 30 minutos ou um dos tamanhos do
+    Chronos-Bolt, que devolve os quantis 10\,\%, 50\,\% e 90\,\%;
+  \item grava a previsão na tabela \texttt{previsoes}, com o modelo, o
+    instante-base, o instante-alvo e os quantis.
+\end{enumerate}
+
+As rotas \texttt{GET /salas/\{id\}/previsao} e \texttt{GET
+/sensores/\{id\}/previsoes} entregam o resultado, e o gráfico da sala, no
+painel, desenha a previsão junto com a temperatura medida nas vistas de
+1~h, 6~h e 1~dia. A montagem do contexto (\texttt{preparar\_entrada}) é a
+mesma função usada pela avaliação offline (\texttt{previsao/avaliar.py}),
+para o número avaliado ser o do servidor. O \texttt{torch} e o
+\texttt{chronos-forecasting} são opcionais: a imagem só os inclui com
+\texttt{COM\_CHRONOS=true} (\SI{2,12}{\giga\byte}), e os pesos do
+\emph{tiny}, cerca de \SI{35}{\mega\byte}, são baixados no primeiro uso.
+
+\noindent\textbf{Painel.} O painel web (Expo, React Native para a web) mostra um card por sala, o
+histórico com a faixa e a previsão, a tela de alertas (pendentes,
+reconhecidos e encerrados), o controle do ar-condicionado e os relatórios
+em CSV, XLSX e PDF. O administrador cadastra os \emph{gateways}, as salas,
+as faixas e os sensores; o visualizador só consulta.
+
+\section{Repositório}
+\label{sec:repositorio}
+
+\noindent Repositório: \url{\repositorioEquipe}\\
+\emph{Commit} da entrega: o marcado com a \emph{tag} \texttt{ap3} na
+branch \texttt{entrega-ap3} (\texttt{git checkout ap3}). Como o PDF é
+gerado a partir de \texttt{docs/}, ele não pode citar o próprio
+\emph{hash}; a \emph{tag} identifica a versão sem ambiguidade, e
+\texttt{git rev-parse ap3} devolve o \emph{hash}. As coletas rodaram com o
+\emph{firmware} do \emph{commit} \texttt{b87328f} (30/11), o primeiro com
+os dois \emph{patches} aplicados na cópia; a origem do produto é o
+\emph{commit} \texttt{8b1ad35} do TermoLOG, citado em
+\texttt{termolog/ORIGEM.md}.
+
+\medskip
+\noindent Estrutura do \emph{commit} da entrega (\emph{tag} \texttt{ap3}),
+só com o que a AP3 usa:
+
+\begin{lstlisting}[style=terminal]
+termolog/firmware/termolog/no_borda/    firmware do no de borda (patches 0001 e 0002)
+termolog/firmware/termolog/no_central/  firmware do no central
+termolog/backend/                       API, alertas, mudanca brusca, previsao, testes
+termolog/frontend/                      painel web
+firmware/termolog-adaptacoes/           os dois patches, como registro (LEIAME.md)
+integracao/importar_api.py              le a API e grava mensagens_api.csv
+pipeline/limpar.py                      serie limpa (leituras.csv), sem interpolar
+pipeline/resumo_coleta.py               numeros do chip, do enlace e da serie
+previsao/detectar.py                    os quatro detectores de mudanca
+previsao/grade_taxa.py                  grade de 45 combinacoes da taxa
+previsao/validacao_sessao.py            calibra numa coleta, testa na outra
+previsao/avaliar.py                     avaliacao offline da previsao
+dados/coleta_ap3/  dados/coleta_ap3_2/  logs seriais, eventos, serie, saidas
+docs/                                   fontes LaTeX deste relatorio e figuras
+\end{lstlisting}
+
+\noindent Para rodar: o servidor sobe com \texttt{docker compose up} em
+\texttt{termolog/} (com \texttt{COM\_CHRONOS=true} e
+\texttt{PREVISAO\_MODELO=chronos-bolt-tiny} no \texttt{.env} para a
+previsão); os nós são gravados com o \texttt{arduino-cli} ou o PlatformIO,
+com o \emph{core} esp32 3.3.12 e as bibliotecas fixadas no
+\texttt{sketch.yaml} de cada placa, e o \texttt{segredos.h} do nó central
+preenchido a partir do exemplo. Os \emph{scripts} de dados usam só a
+biblioteca padrão do Python; as figuras precisam do \texttt{matplotlib}, e
+o Chronos, do \texttt{torch} (\texttt{previsao/requirements.txt}). O
+passo a passo de cada análise está no \texttt{.md} da pasta da coleta.
+
+\section{Versões anteriores: os \emph{firmwares} da AP1 e da AP2}
+\label{sec:versoes-anteriores}
+
+As subseções a seguir são o Capítulo~4 da AP2, mantido como histórico. Elas
+descrevem dois \emph{firmwares} que \textbf{não rodam mais no produto}: o
+nó da AP1, \texttt{esp32\_dht22.ino}, que lia, filtrava e alarmava, sem
+rede; e o \emph{firmware} de comunicação da campanha da AP2, com WiFi e
+MQTT, sem filtro, sem fila e sem \emph{deep sleep}. Do primeiro, a AP3
+aproveitou a mediana de 5 (\DP{15}); do segundo, a lição de que, sem fila
+local, o que o nó mede sem conexão se perde. Os números de alarme dessas
+subseções são do nó da AP1, e os de comunicação, do nó da campanha.
+
+\subsection{Montagem}
 \label{sec:montagem}
 
 \begin{orientacao}
@@ -133,7 +346,7 @@ Quatro pontos da montagem merecem registro explícito:
 \fonte{Elaborada pela equipe.}
 \end{figure}
 
-\section{Estrutura do firmware}
+\subsection{Estrutura do firmware}
 \label{sec:firmware}
 
 \begin{orientacao}
@@ -216,7 +429,7 @@ exponenciais e a contagem de falhas consecutivas. Tudo o mais é
 recalculado a cada ciclo. A configuração, por sua vez, sobrevive de
 outra forma --- pela NVS, que persiste mesmo com o nó desligado.
 
-\subsection{Configuração em tempo de execução}
+\subsubsection{Configuração em tempo de execução}
 \label{sec:config}
 
 Na primeira versão, o intervalo de leitura era um \texttt{\#define}.
@@ -282,7 +495,7 @@ leituras no nó (\DP{7}): o que se guarda é meia
 dúzia de números fixos até que alguém os troque, não uma série
 temporal.
 
-\section{Lógica de decisão e atuação}
+\subsection{Lógica de decisão e atuação}
 \label{sec:decisao}
 
 \begin{orientacao}
@@ -383,7 +596,7 @@ errado --- e sete dias de alarme sem ninguém agir é um problema
 operacional, não de bateria. O número usa a corrente de alarme ainda
 \estimativa{}; será revisto após a medição em bancada.
 
-\section{Tratamento do sinal}
+\subsection{Tratamento do sinal}
 \label{sec:sinal}
 
 \begin{orientacao}
@@ -394,7 +607,7 @@ o sinal cru e o sinal tratado vale mais que dois parágrafos. Reaproveite
 a análise de ruído de 26/08.
 \end{orientacao}
 
-\subsection{Formato de captação do DHT22}
+\subsubsection{Formato de captação do DHT22}
 
 O DHT22 inverte o problema tratado na Aula~05: não há ADC da equipe nem
 contagem bruta. O sensor traz o conversor embutido e entrega, por um
@@ -495,7 +708,7 @@ ainda não feito, que produzirá as séries de amostras brutas e de medianas a s
 comparadas. Até lá, o que a equipe pode declarar é o procedimento e o
 seu preço, não o efeito medido.
 
-\section{Comportamento em falha}
+\subsection{Comportamento em falha}
 \label{sec:falha}
 
 \begin{orientacao}
@@ -565,7 +778,7 @@ descobre que o sistema parou.
     cerca de 19 leituras se perderam assim.
 \end{description}
 
-\section{Firmware de comunicação}
+\subsection{Firmware de comunicação}
 \label{sec:firmware-com}
 
 \begin{orientacao}
@@ -575,7 +788,7 @@ código que decidem algo --- o laço que não pode ficar parado mais que
 1,5 $\times$ \emph{keepalive}, a montagem do JSON com \texttt{boot} e
 \texttt{seq}, o que fazer com a leitura quando não há \emph{broker}. Se
 a equipe alterou o gravador, diga o quê, aqui. A versão descrita é a que
-rodou na campanha, no \emph{commit} da Seção~\ref{sec:repositorio}.
+rodou na campanha, no \emph{commit} da Seção~\ref{sec:repositorio-ap2}.
 \end{orientacao}
 
 Esta seção descreve o \emph{firmware} que rodou nos testes de falha e
@@ -583,11 +796,11 @@ na campanha de 24/10: \texttt{sketch/sketch.ino}, gravado no
 \emph{commit} \texttt{7b4482e} da branch \texttt{lab3} (na pasta
 \texttt{wokwi/}) e entregue, sem mudança de código, na pasta
 \texttt{firmware/} do \emph{commit} da entrega
-(Seção~\ref{sec:repositorio}). É o mesmo arquivo no Wokwi e na placa;
+(Seção~\ref{sec:repositorio-ap2}). É o mesmo arquivo no Wokwi e na placa;
 na placa, ele é compilado e gravado pelo PlatformIO
 (\texttt{platformio.ini}).
 
-\subsection{Estados da conexão}
+\subsubsection{Estados da conexão}
 
 O laço tem três estados, testados nesta ordem a cada volta:
 \textsc{sem rede} (o WiFi não está associado: o laço retorna sem fazer
@@ -628,7 +841,7 @@ amostras do DHT22 espaçadas de \SI{2,1}{\second} e o pulso de alarme de
 mas impede reduzir o \emph{keepalive} abaixo de cerca de
 \SI{8}{\second}.
 
-\subsection{Reconexão e fila local}
+\subsubsection{Reconexão e fila local}
 
 O WiFi reconecta sozinho, e o \emph{broker} é tentado a cada
 \SI{5}{\second} enquanto houver rede. Como a sessão é persistente
@@ -641,7 +854,7 @@ do \emph{broker} a cada operação e derruba a conexão quando o tempo
 estoura; é a causa provável da fase degradada da campanha
 (Seção~\ref{sec:qualidade}), ainda não confirmada.
 
-\subsection{Hora da leitura (NTP)}
+\subsubsection{Hora da leitura (NTP)}
 
 O relógio é acertado por \texttt{configTime()} com os servidores
 \texttt{pool.ntp.org} e \texttt{time.google.com}, chamado logo depois de
@@ -680,7 +893,7 @@ void publicaTelemetria() {
 }
 \end{lstlisting}
 
-\subsection{\emph{Status} e testamento}
+\subsubsection{\emph{Status} e testamento}
 
 Ao conectar, o nó registra no \emph{broker} o testamento
 \texttt{offline} (QoS~1, retido) no tópico \texttt{status} e, em seguida,
@@ -710,7 +923,7 @@ void conectaBroker() {
 }
 \end{lstlisting}
 
-\subsection{Gravador}
+\subsubsection{Gravador}
 
 O gravador é o \texttt{gravador.py} do Lab~03 (pasta
 \texttt{gravador/}, mesmo \emph{commit}), um assinante MQTT em Python
@@ -758,7 +971,7 @@ que chega, e a deduplicação fica para o \texttt{qualidade.py}.
 \noindent Nenhum dos três usa o \texttt{boot}, que o contrato da
 campanha não tem.
 
-\subsection{Ponte para o servidor do produto}
+\subsubsection{Ponte para o servidor do produto}
 \label{sec:ponte}
 
 O servidor do produto recebe leituras em lotes, de um nó central
@@ -793,7 +1006,7 @@ saem pela mesma regra do \texttt{qualidade.py} (\texttt{seq} repetido
 dentro do trecho entre reinícios). A ponte só usa a biblioteca padrão do
 Python.
 
-\subsection{O ciclo do nó que dorme, em HTTP}
+\subsubsection{O ciclo do nó que dorme, em HTTP}
 \label{sec:firmware-http}
 O \emph{firmware} da campanha fica sempre conectado (\DP{6}, opção b).
 O ciclo que um nó em \emph{deep sleep} pagaria a cada despertar (opção a)
@@ -828,7 +1041,7 @@ o nó volta ao laço em vez de dormir. O que ele prova é o pedaço mais caro
 da opção (a), o ciclo de rádio inteiro, com os tempos da
 Tabela~\ref{tab:custo-radio}.
 
-\subsection{ESP-NOW e BLE em bancada, no lugar do LoRa}
+\subsubsection{ESP-NOW e BLE em bancada, no lugar do LoRa}
 \label{sec:espnow-bancada}
 Na arquitetura proposta para o produto (Figura~\ref{fig:arquitetura}),
 o nó de borda manda a leitura por LoRa a um nó central. Como o módulo
@@ -883,8 +1096,8 @@ como alternativa para os nós que ficarem na mesma sala do nó central. O trecho
 servidor, foi exercitado à parte pela ponte da Seção~\ref{sec:ponte}
 (\CT{16}).
 
-\section{Repositório}
-\label{sec:repositorio}
+\subsection{Repositório da AP2}
+\label{sec:repositorio-ap2}
 
 \begin{orientacao}
 Link do repositório da equipe, com a estrutura de pastas e o

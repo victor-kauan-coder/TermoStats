@@ -9,17 +9,17 @@
 %     2 = AP2 (conectividade e conjunto de dados)
 %     3 = AP3 (projeto integrador de AIoT)
 %     Trocar este número liga e desliga capítulos inteiros do relatório.
-\def\CICLO{2}
+\def\CICLO{3}
 
 % --- 2. Mostrar as instruções cinzas ("Como preencher")? --------------
 %     Mantenha ligado enquanto escreve.
 %     COMENTE a linha abaixo para gerar a versão de entrega.
-%     Versão de entrega (25/10): comentada, as caixas cinzas somem.
+%     Versão de entrega (AP2 em 25/10, AP3 em 07/12): comentada, as caixas cinzas somem.
 % \def\MOSTRARNOTAS{}
 
 % --- 3. Identificação do projeto --------------------------------------
 \newcommand{\tituloProjeto}{TermoLOG}
-\newcommand{\subtituloProjeto}{Monitoramento e sinalização local de temperatura e umidade em ambientes críticos}
+\newcommand{\subtituloProjeto}{Monitoramento de temperatura e umidade em ambientes críticos, com detecção de mudança brusca e previsão da temperatura}
 \newcommand{\nomeEquipe}{CMDBD Soluções}
 \newcommand{\repositorioEquipe}{https://github.com/victor-kauan-coder/TermoStats}
 
@@ -33,14 +33,18 @@
 %     Papéis na AP1 (para conferir a rotação):
 %       João Pedro = integração; Victor e Davi = firmware;
 %       Felipe = hardware/testes; Luanderson = documentação.
-%     Rotação confirmada pela equipe em 25/10. Os commits da AP2 foram
-%     enviados por um único integrante; a autoria das tarefas está no Cap. 9.
+%     Papéis na AP2: João Pedro = dados (gravador e qualidade);
+%       Victor = integração; Davi = documentação;
+%       Felipe = firmware e comunicação; Luanderson = dados (campanha).
+%     Papéis na AP3 (Módulo 3: pipeline, modelo, implantação e avaliação),
+%     sem ninguém repetir o papel da AP2. João Pedro Saleh assina os commits
+%     como AthomicalGD.
 \newcommand{\listaIntegrantes}{%
-  \integrante{Joao Pedro Saleh}{20249012194}{dados (gravador e qualidade)}
-  \integrante{Victor Kauan da Silva Miranda}{20249021999}{integração}
-  \integrante{Davi Sousa Soares}{20249022000}{documentação}
-  \integrante{Felipe Gabriel Soares Rodrigues}{20249020884}{firmware e comunicação}
-  \integrante{Luanderson Oliveira de Carvalho}{20249012050}{dados (campanha e registro de eventos)}
+  \integrante{Joao Pedro Saleh}{20249012194}{modelo (detecção, previsão e avaliação)}
+  \integrante{Victor Kauan da Silva Miranda}{20249021999}{firmware dos nós e coletas}
+  \integrante{Davi Sousa Soares}{20249022000}{integração (servidor, painel e notificação)}
+  \integrante{Felipe Gabriel Soares Rodrigues}{20249020884}{dados (pipeline e registro de eventos)}
+  \integrante{Luanderson Oliveira de Carvalho}{20249012050}{documentação e plano de testes}
 }
 
 % --- 5. Dados institucionais (normalmente não mudam) ------------------
@@ -51,13 +55,13 @@
 \newcommand{\periodoLetivo}{2026.2}
 \newcommand{\docenteDisciplina}{Prof. Dr. Ricardo de Andrade Lira Rabelo \textbullet\ Ministrante: Atos Apollo Silva Borges}
 \newcommand{\localEntrega}{Teresina}
-\newcommand{\dataEntrega}{25 de outubro de 2026}
+\newcommand{\dataEntrega}{7 de dezembro de 2026}
 
 % --- 6. Uso de IA generativa ------------------------------------------
 %     A disciplina exige declaração, não proíbe o uso.
 %     Preencha o Apêndice D; aqui vai só o resumo de uma linha.
 \newcommand{\resumoUsoIA}{%
   A equipe usou IA generativa (Claude, da Anthropic) apenas como apoio:
-  consulta de erros, auxílio na escrita do código e auxílio na montagem
-  do relatório. Ideias, decisões de projeto, testes e coleta dos dados são
-  da equipe. O detalhamento fica no Apêndice~\ref{ap:ia}.}
+  consulta de erros, auxílio na escrita do código e dos \emph{scripts} de
+  análise e auxílio na montagem do relatório. Ideias, decisões de projeto,
+  testes, coletas e anotação dos eventos são da equipe. O detalhamento fica no Apêndice~\ref{ap:ia}.}

@@ -15,12 +15,123 @@ não foi feito. O plano completo, com os procedimentos passo a passo,
 vai no Apêndice~\ref{ap:testes}.
 \end{orientacao}
 
-\section{Casos de teste}
+\section{Casos de teste da AP3}
+\label{sec:testes-ap3}
+
+Os testes deste ciclo usam três fontes de evidência independentes, que
+se conferem entre si: o log do nó de borda (\texttt{[C]}), o log do nó
+central (\texttt{[R]}) e o banco do servidor, exportado pela API. Todo log
+serial foi gravado com a hora do computador. A numeração continua a da
+AP2; o sufixo \texttt{R} marca a reexecução de um teste antigo.
+
+{\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}L{1.3cm}L{1.5cm}L{4.0cm}L{4.4cm}L{2.0cm}@{}}
+\caption{Casos de teste da AP3 e resultados}\label{tab:testes-ap3}\\
+\toprule
+\textbf{ID} & \textbf{Requi\-sito} & \textbf{O que se verifica} & \textbf{Resultado obtido} & \textbf{Veredito} \\
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l}{\footnotesize\itshape Tabela~\ref{tab:testes-ap3} --- continuação}\\
+\toprule
+\textbf{ID} & \textbf{Requi\-sito} & \textbf{O que se verifica} & \textbf{Resultado obtido} & \textbf{Veredito} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{5}{@{}r}{\footnotesize\itshape continua na próxima página}\\
+\endfoot
+\bottomrule
+\endlastfoot
+CT-18 & RF-09 & pipeline reprodutível, da API à série limpa e às avaliações
+  & \emph{hash} SHA-256 de cada série registrado (Tabela~\ref{tab:coletas});
+  a grade de 45 combinações, refeita do zero em 06/12, reproduziu todos os
+  valores; 27 testes automatizados do pipeline, da importação e da
+  avaliação passando (13 + 4 + 10) & \aprovado \\
+CT-19 & RF-10 & limpeza sem interpolar; duplicata por (\texttt{id}, \texttt{ts})
+  & nenhum descarte nas duas coletas (\texttt{descartes.csv} vazio); nenhum
+  valor criado; a previsão recebe a lacuna como ausente, coberto pelos
+  testes da série no servidor & \aprovado \\
+CT-20 & RF-01, RF-05, RNF-07 & completude e período no modo de teste
+  & 877 de 877 e 636 de 635 leituras esperadas (100\,\%), nenhuma lacuna
+  acima de \SI{90}{\second}; intervalo mediano entre janelas de
+  \SI{59,4}{\second}, com 1345 de 1349 intervalos dentro de
+  \SI{60}{\second} $\pm$ 10\,\% (os 4 restantes são buracos do log na
+  suspensão do computador, e não da série). O período de
+  \SI{600}{\second} não foi ensaiado & RF-01: \parcial{} (a \SI{60}{\second});
+  RF-05, RNF-07: \aprovado \\
+CT-21 & RF-06, RNF-08 & fila do nó central com a API fora do ar
+  & coleta 2: API desligada por 10,5\,h; 636 leituras entregues em 12 lotes
+  quando o servidor subiu, 0 recusadas, sem buraco na série; coleta 1: duas
+  suspensões do computador, entregues em lotes de 50 e 93 leituras &
+  \aprovado \\
+CT-22 & RF-08 & reinícios do nó de borda e hora das leituras
+  & \texttt{boot} constante em todos os despertares do \emph{deep sleep}
+  (2 na coleta 1; 12 na coleta 2, depois de o nó reiniciar entre 14:04 e
+  14:06, quando o contador subiu de 8 para 12, sem perder leitura);
+  nenhuma leitura sem hora; 14 reenvios descartados pela \texttt{seq} & \aprovado \\
+CT-23 & RNF-05 & rajada e mediana com o DHT22 real, com o ar-condicionado
+  ligado e o compressor ciclando
+  & 1351 rajadas, todas com 5 de 5 amostras válidas; amplitude de até
+  \SI{0,2}{\celsius} em 91\,\% delas; em 26, uma amostra se afastou mais
+  de \SI{0,3}{\celsius} da mediana (até \SI{0,5}{\celsius}) e foi
+  descartada pela mediana, sem pico na série enviada & \aprovado \\
+CT-24 & RNF-01 & tempo acordado por janela, medido no chip
+  & mediana de \SI{9,14}{\second} (coleta 1) e \SI{9,16}{\second} (coleta 2),
+  p95 de \SI{9,27}{\second}, máximo de \SI{11,14}{\second}; com ele, 32 dias
+  de autonomia estimada a \SI{600}{\second} (Apêndice~\ref{ap:energia});
+  corrente da bateria não medida & \parcial{} (estimado) \\
+CT-25 & RNF-06 & enlace LoRa entre os nós
+  & 1351 janelas, 22 com 2ª tentativa (1,6\,\%), \textbf{0 perdidas};
+  RSSI mediano de $-45$ e \SI{-49}{dBm}, mínimo de \SI{-66}{dBm}; SNR
+  mínimo de +7,8\,dB (Tabela~\ref{tab:lora}); nós na mesma sala &
+  \aprovado{} (na sala de teste) \\
+CT-26 & RF-12, RNF-09 & detector de mudança brusca, validado por sessão
+  inteira
+  & calibrado na coleta 1 e testado na coleta 2: 11 de 11 eventos na
+  direção certa, 0 alarme fora de evento em 10,5\,h, atraso mediano de
+  \SI{9,0}{\minute} (Tabela~\ref{tab:validacao-sessao}); na rodada inversa,
+  32 alarmes falsos, o que mostra que a calibração precisa conter o
+  compressor & \aprovado \\
+CT-27 & RF-11, RNF-10 & erro da previsão de 30 minutos contra as
+  referências
+  & Chronos-Bolt \emph{tiny}: MAE de 1,16 e \SI{1,99}{\celsius}, 1,13 e
+  0,96 vez o da persistência; nenhum modelo chegou a 0,8; faixa p10--p90
+  com 65 a 68\,\% de cobertura, contra 80\,\% prometidos
+  (Tabela~\ref{tab:previsao}) & RF-11: \aprovado; RNF-10: \reprovado \\
+CT-28 & RNF-11 & custo da inferência no servidor e otimização
+  & \emph{tiny}: 10 a \SI{11}{\milli\second} por previsão (p95 de
+  \SI{17}{\milli\second}), contra 59 a \SI{89}{\milli\second} do
+  \emph{base}, com o mesmo erro; taxa do detector:
+  \SI{12}{\micro\second} por leitura (Tabela~\ref{tab:otimizacao}) &
+  \aprovado \\
+CT-29 & RF-11, RF-12, RF-13 & testes automatizados do servidor, num
+  PostgreSQL de teste
+  & 926 testes passando, 67 deles da mudança brusca e da previsão
+  (subida e queda abrem um alerta, o ciclo do compressor não abre, um
+  alerta por episódio, a mudança brusca não é notificada, a lacuna não é
+  interpolada); com o fuso local da máquina, 2 testes de formato de data
+  falham (Seção~\ref{sec:oquefalhou}) & \aprovado{} (em UTC) \\
+CT-03R & RF-02, RF-03, RF-04 & troca de faixa pelo painel e notificação da
+  saída de faixa
+  & faixa alterada pelo painel; a leitura fora da faixa abriu o alerta, e
+  a mensagem chegou pelo Telegram e pelo e-mail; verificação funcional
+  da equipe, sem as 10 repetições do critério nem a latência cronometrada
+  & \parcial \\
+CT-05R & robustez (a) & DHT22 desconectado com o nó de borda ligado
+  & o nó travou e reiniciou, como na AP1, em vez de registrar a falha e
+  seguir; o tratamento de falha do \emph{patch} 0002 não chegou a rodar
+  (Seção~\ref{sec:oquefalhou}) & \reprovado \\
+\end{longtable}
+\vspace{-0.6\baselineskip}
+\fonte{Elaborada pela equipe. Evidências em \texttt{dados/coleta\_ap3*/} (logs, \texttt{saida/resumo\_coleta.txt}, \texttt{saida/validacao\_sessao.txt}, análises em \texttt{.md}) e nos testes de \texttt{pipeline/}, \texttt{integracao/}, \texttt{previsao/} e \texttt{termolog/backend/tests/}; procedimentos no Apêndice~\ref{ap:testes}.}
+}
+
+\section{Casos de teste da AP1 e da AP2}
 
 {\footnotesize
 \setlength{\tabcolsep}{3.5pt}
 \begin{longtable}{@{}L{1.3cm}L{1.5cm}L{4.4cm}L{3.4cm}L{2.4cm}@{}}
-\caption{Casos de teste e resultados}\label{tab:testes}\\
+\caption{Casos de teste da AP1 e da AP2 e resultados}\label{tab:testes}\\
 \toprule
 \textbf{ID} & \textbf{Requi\-sito} & \textbf{O que se verifica} & \textbf{Resultado obtido} & \textbf{Veredito} \\
 \midrule
@@ -410,7 +521,61 @@ descobrimos no CT-03} é. Esta seção é lida com atenção e costuma render
 pontos, não perdê-los.
 \end{orientacao}
 
-Na AP1, três problemas concretos surgiram na preparação deste capítulo:
+\noindent\textbf{Na AP3.} Os problemas deste ciclo, na ordem em que
+apareceram, e o que cada um ensinou:
+
+\begin{enumerate}[label=A\arabic*.]
+  \item \textbf{O primeiro limiar do detector confundiu o compressor com
+    um evento.} Com \SI{0,05}{\celsius\per\minute}, a taxa acertou os três
+    eventos da coleta 1, mas deu 32 alarmes fora de evento em 14,5 horas,
+    todos no ciclo do compressor, que leva a taxa a até
+    \SI{0,15}{\celsius\per\minute}. A grade de parâmetros e a validação
+    por sessão resolveram o problema (Seção~\ref{sec:deteccao}). A
+    validação mostrou também que calibrar só na coleta sem compressor
+    teria escolhido de novo o limiar errado.
+  \item \textbf{Dois detectores não serviram.} O CUSUM contra a média da
+    faixa virou um alarme de nível (240 alarmes na coleta 2), e a
+    surpresa com a persistência perdeu eventos e errou a direção. Os dois
+    ficaram registrados na comparação, e não no produto.
+  \item \textbf{A janela curta no começo da série.} Ao implementar o
+    alerta no servidor, a equipe viu que, logo depois de o sensor ligar ou
+    de uma lacuna, uma janela com poucos minutos de leituras pega meio
+    ciclo do compressor e dá taxa alta: num teste com um ciclo sintético,
+    \SI{0,20}{\celsius\per\minute} com \SI{10}{\minute} de janela, contra no
+    máximo 0,03 com a janela cheia. A correção foi exigir que as leituras
+    cubram 80\,\% da janela, e a regra entrou também na avaliação offline.
+  \item \textbf{A faixa de incerteza do modelo é otimista.} A faixa
+    p10--p90 do Chronos-Bolt contém o real em cerca de 65\,\% das vezes, e
+    não em 80\,\%. Ela não é usada para decidir nada; antes de ser, precisa
+    ser calibrada.
+  \item \textbf{A suspensão do computador apagou trechos do log.} Na coleta
+    1, o computador suspendeu duas vezes, por 50 e 93 minutos. A série não
+    perdeu nada, porque o nó central guardou as leituras e a hora vem dele;
+    o log serial, sim. A conferência dos três caminhos (\texttt{[C]},
+    \texttt{[R]} e banco) foi o que mostrou que a perda era do log, e não
+    dos dados. Nas próximas coletas, a suspensão fica desligada.
+  \item \textbf{O sensor desconectado ainda reinicia o nó.} No \CT{05R}, com
+    o DHT22 solto, o nó travou e reiniciou, como na AP1, em vez de
+    registrar \texttt{falha\_dht} e seguir para a próxima janela. A causa
+    provável é a mesma da AP1: a leitura da biblioteca bloqueia até o
+    \emph{watchdog}, antes de o tratamento de falha rodar. Ela não foi
+    confirmada, porque o log desse ensaio não foi guardado. Próximos
+    passos: repetir o ensaio gravando o log, que traz o motivo do
+    reinício no evento \texttt{boot}; pôr um tempo limite explícito na
+    leitura; e criar no servidor o alerta de sensor mudo, que avisa quando
+    um nó para de mandar leituras, qualquer que seja a causa.
+  \item \textbf{Dois testes do servidor dependem do fuso da máquina.}
+    Rodados com o fuso local (UTC$-3$), dois testes de formato de alerta
+    falharam, porque esperam a hora em UTC; com o fuso UTC, o mesmo dos
+    contêineres, os 926 passam. Não é defeito da API, mas os testes
+    deveriam fixar o fuso.
+  \item \textbf{O mesmo arquivo, dois \emph{hashes}.} O \emph{hash} da
+    série citado nas análises foi calculado no Windows, com fim de linha
+    CRLF; no Git, com LF, o mesmo conteúdo dá outro \emph{hash}. O relatório
+    registra os dois (Tabela~\ref{tab:coletas}).
+\end{enumerate}
+
+\noindent Na AP1, três problemas concretos surgiram na preparação deste capítulo:
 
 \begin{enumerate}
   \item \textbf{Log do CT-01 recapturado.} A primeira captura de
@@ -517,8 +682,11 @@ comunicação:
     \texttt{rssi\_dbm} no lugar, e o \texttt{seq} não perdeu a conta.
 \end{enumerate}
 
-\noindent As pendências da AP1 acima (\emph{timeout} do DHT contra o
-\emph{watchdog} e log formal do \CT{04}), assim como o \CT{01} em
-velocidade real e a correção do \CT{02}, \textbf{continuam abertas}:
-nenhuma foi tratada neste ciclo, porque o trabalho do Módulo~2 foi para o
-\emph{firmware} de comunicação, separado do da AP1.
+\noindent Ao fim da AP2, as pendências da AP1 acima (\emph{timeout} do
+DHT contra o \emph{watchdog} e log formal do \CT{04}), assim como o \CT{01}
+em velocidade real e a correção do \CT{02}, continuavam abertas, porque o
+trabalho do Módulo~2 foi para o \emph{firmware} de comunicação. Na AP3, a
+troca de faixa passou a ser feita pelo painel e foi verificada com a
+notificação (\CT{03R}); o período foi medido em 1349 intervalos no modo de
+teste (\CT{20}); e o alarme local, que motivava o \CT{04}, saiu do produto
+(\DP{14}). O \emph{timeout} do DHT continua aberto (item A6).

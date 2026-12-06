@@ -1,0 +1,22 @@
+## No de borda (dados/coleta_ap3/logs/borda.txt)
+janelas [C]: 733
+valores de boot: ['2']
+amostras validas por rajada: {'5': 733}
+tempo acordado (s): min 9,12 | mediana 9,14 | p95 9,21 | max 10,51 | fracao acordada a 60.0 s: 15,2 %
+tentativas de envio: {'1': 724, '2': 9}
+ack=0 (leitura perdida no radio depois das tentativas): 0
+eventos [E]: {'sem_ack': 9}
+intervalos entre janelas: 732 | dentro de 60.0 s +- 10 %: 730 | mediana 59,41 s | fora: 2 (maiores: [3028, 5584])
+rajadas com amostras: 733 | amplitude (max-min) das 5 amostras em C: {0.0: 216, 0.1: 282, 0.2: 193, 0.3: 35, 0.4: 6, 0.5: 1}
+rajadas com alguma amostra a mais de 0,3 C da mediana: 2 | maior desvio: 0,4 C
+
+## No central (dados/coleta_ap3/logs/central.txt)
+pacotes [R]: 737 | guardados: 733 | repetidos (descartados): 4 | sem hora: 0
+RSSI (dBm): min -59 | p10 -46 | mediana -45 | max -43
+SNR (dB): min 8,5 | p10 9,0 | mediana 9,5 | max 11,8
+lotes confirmados pela API: 736 | leituras aceitas: 877 | rejeitadas: 0 | maiores lotes: [1, 1, 1, 1, 1, 1, 50, 93]
+
+## Serie (dados/coleta_ap3/saida/leituras.csv)
+leituras: 877 | de 30/11 18:54 a 01/12 09:21 (14,5 h) | passo mediano 59,0 s
+esperadas a 60.0 s: 868 | completude 101,0 % | lacunas > 90 s: 0 | maior intervalo 61 s
+

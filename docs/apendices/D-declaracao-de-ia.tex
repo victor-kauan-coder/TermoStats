@@ -5,11 +5,9 @@
 \label{ap:ia}
 
 \begin{orientacao}
-Atualizem a declaração para este ciclo: as linhas abaixo vêm da AP1,
-mais a linha da migração do relatório para o modelo da AP2. Acrescentem
-o uso no \emph{firmware} de comunicação, no gravador ou na análise dos
-dados, se houver, e confirmem que todos os integrantes leram a
-declaração.
+Declaração atualizada para a AP3. As declarações da AP1 e da AP2 estão
+nos relatórios desses ciclos. Todos os integrantes precisam ler a
+declaração antes da entrega.
 \end{orientacao}
 
 {\footnotesize \setlength{\tabcolsep}{3.5pt}
@@ -29,14 +27,15 @@ declaração.
 \endfoot
 \bottomrule
 \endlastfoot
-Consulta de erros     & Claude (Anthropic) & Interpretar mensagens de erro de compilação, da biblioteca MQTT, do PlatformIO e dos \emph{scripts} em Python durante o Lab~03, as baterias de rádio e a campanha & a correção foi aplicada e testada pela equipe na placa ou no \emph{script} \\
-Auxílio no código     & Claude (Anthropic) & Sugerir trechos e ajustes no \emph{firmware} de comunicação, nos gravadores, no \texttt{qualidade.py}/\texttt{grafico.py} e na ponte com a API do produto (\texttt{integracao/ponte\_api.py}), a partir do que a equipe pedia & todo trecho usado foi lido, compilado e exercitado nos testes de falha e na campanha; nenhum foi aceito sem passar por eles \\
-Auxílio na montagem do relatório & Claude (Anthropic) & Transpor o texto da AP1 para o modelo da AP2, organizar o texto em LaTeX, cruzar os repositórios para achar números e referências inconsistentes, desenhar as Figuras~\ref{fig:arquitetura} e~\ref{fig:caminho} a partir das decisões da equipe, corrigir a diagramação das tabelas e conferir o relatório contra as instruções de entrega da AP2 & números conferidos contra os dados brutos e o texto revisado pela equipe \\
-Análise dos dados & Claude (Anthropic) & Escrever o \emph{script} \texttt{integracao/conta\_reconexoes.py} e, com ele, contar no CSV da campanha o tempo de reconexão das 553 quedas (\CT{09}); rodar de novo os testes automatizados dos gravadores (Seção~\ref{sec:testes-ap2}) & os números saem do CSV bruto e se reproduzem com o comando do \texttt{README.md} \\
-Redação de seções & Claude (Anthropic) & Redigir, a partir dos dados das branches e das decisões da equipe, o \CT{17}, as Seções~\ref{sec:firmware-http} e~\ref{sec:espnow-bancada}, o parágrafo dos testes automatizados e a nova redação da \DP{8} e das passagens sobre o LoRa, depois de a equipe decidir manter o LoRa no produto & texto revisado pela equipe; a decisão de manter o LoRa e o julgamento sobre o ESP-NOW são da equipe \\
+Consulta de erros     & Claude (Anthropic) & Interpretar mensagens de erro de compilação do \emph{firmware}, do Docker, do PostgreSQL e dos \emph{scripts} em Python durante as coletas e a montagem do servidor & a correção foi aplicada e testada pela equipe na placa, no servidor ou no \emph{script} \\
+Auxílio no código     & Claude (Anthropic) & Sugerir trechos e ajustes, a partir do que a equipe pedia, nos dois \emph{patches} do \emph{firmware} (filtro e log), no módulo de previsão do servidor, na avaliação offline (\texttt{previsao/avaliar.py}) e na importação da API (\texttt{integracao/importar\_api.py}) & todo trecho usado foi lido, compilado e exercitado nos testes automatizados e nas duas coletas \\
+Análise dos dados     & Claude (Anthropic) & Escrever o \texttt{pipeline/resumo\_coleta.py}, o \texttt{previsao/validacao\_sessao.py}, as colunas por coleta do \texttt{previsao/grade\_taxa.py} e o \texttt{docs/figuras/gera\_figuras\_ap3.py}; rodar de novo a grade, os testes do pipeline e a suíte do servidor num PostgreSQL de teste & os números saem dos logs e das séries do repositório e se reproduzem com os comandos do Apêndice~\ref{ap:testes} e dos \texttt{.md} das coletas; a regra da validação por sessão foi fixada antes de olhar o teste \\
+Planejamento dos testes & Claude (Anthropic) & Organizar a varredura das pendências da AP1 e da AP2 e o plano de testes da AP3 nos documentos de trabalho, a partir das decisões da equipe & as decisões de projeto (\DP{8} a \DP{18}) e a execução das coletas são da equipe \\
+Auxílio na montagem do relatório & Claude (Anthropic) & Atualizar o relatório da AP2 para a AP3, redigir as seções novas a partir dos dados e das decisões da equipe, desenhar as Figuras~\ref{fig:arquitetura}, \ref{fig:previsao} e~\ref{fig:resultado} e conferir os números contra os arquivos & números conferidos contra os dados brutos; texto revisado pela equipe \\
 Revisão de texto      & Claude (Anthropic) & Corrigir erros de português e de formatação & conteúdo técnico e conclusões conferidos pela equipe \\
-Busca de referências  & Claude (Anthropic) + Google Scholar/SciELO & Localizar artigos correlatos, combinando sugestões da IA com busca direta nas plataformas & fontes conferidas na origem \\
-Não houve uso em      & \multicolumn{3}{L{11.8cm}}{Ideação do projeto, definição da arquitetura, decisões de projeto (\DP{1} a \DP{8}: a redação teve auxílio, as decisões não), planejamento e execução dos testes, da campanha e das baterias de rádio, e coleta dos dados --- que são de autoria exclusiva da equipe.} \\
+Busca de referências  & Claude (Anthropic) + Google Scholar & Localizar as referências do modelo de previsão e da detecção de mudança & fontes conferidas na origem \\
+Modelo de previsão    & Chronos-Bolt (Amazon) & Modelo pré-treinado usado sem treino para prever a temperatura (\DP{17}); não é IA generativa de texto, e está declarado aqui por ser um modelo de terceiros & avaliado pela equipe contra a persistência nas duas coletas (Seção~\ref{sec:previsao}) \\
+Não houve uso em      & \multicolumn{3}{L{11.8cm}}{Ideação do projeto, decisões de projeto (\DP{1} a \DP{18}: a redação teve auxílio, as decisões não), montagem dos nós, execução das coletas, anotação dos eventos e escolha do detector implantado --- que são de autoria exclusiva da equipe.} \\
 \end{longtable}
 \vspace{-0.6\baselineskip}
 \fonte{Elaborada pela equipe.}
@@ -48,8 +47,8 @@ Não houve uso em      & \multicolumn{3}{L{11.8cm}}{Ideação do projeto, defini
 projeto, a organização do trabalho e as decisões de arquitetura são de
 autoria dos integrantes; a inteligência artificial foi usada apenas como
 ferramenta de apoio --- consulta de erros, auxílio no código, na análise
-dos dados e na montagem e redação do relatório ---, nunca para substituir a ideação, as decisões
-ou os testes, que foram todos feitos pela equipe. A equipe declara ainda que o conteúdo deste relatório e do
+dos dados e na montagem e redação do relatório ---, nunca para substituir a ideação, as decisões,
+as coletas ou a escolha do que vai para o produto, que são da equipe. A equipe declara ainda que o conteúdo deste relatório e do
 código a ele associado foi revisado e é compreendido por todos os
 integrantes, e que todo uso de ferramentas de inteligência artificial
 generativa está registrado na tabela acima.

@@ -14,7 +14,31 @@ Se algum componente ainda não chegou, mantenha a linha e marque
 
 \begin{table}[H]
 \centering
-\caption{Mapa de barramento do protótipo}
+\caption{Mapa de barramento do nó de borda do produto (AP3)}
+\label{tab:barramento-ap3}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{2.4cm}L{3.0cm}L{1.5cm}L{2.5cm}L{2.4cm}C{1.0cm}C{1.6cm}@{}}
+\toprule
+\textbf{Dispositivo} & \textbf{O que mede ou faz} & \textbf{Barra\-mento}
+& \textbf{Como é selecionado} & \textbf{Pinos na D1 R32} & \textbf{Ten\-são}
+& \textbf{Leituras por segundo} \\
+\midrule
+DHT22 / AM2302 & Temperatura e umidade relativa & digital 1 fio (proprietário) & ponto a ponto & DATA: GPIO22, \emph{pull-up} 10\,k$\Omega$ até 3V3 & 3V3 & rajada de 5 a cada 2,1\,s, uma vez por janela (600\,s; 60\,s no teste) \\
+Módulo LoRa SX1276/RFM95 & Rádio de \SI{915}{\mega\hertz} até o nó central & SPI & NSS no GPIO5 & SCK 18, MISO 19, MOSI 23; RST GPIO4; DIO0 GPIO2 & 3V3 & 1 pacote de 12\,B por janela, mais a confirmação \\
+LED infravermelho \SI{940}{\nano\metre} & Comandos do ar-condicionado & GPIO digital (modulado) & saída dedicada, por transistor NPN & GPIO17 (TX2) & 3V3 & sob comando do painel \\
+UART0 & Gravação e log serial & UART & ponto a ponto & GPIO1 / GPIO3 --- \textbf{reservado} & 3V3 & linhas \texttt{[C]} e \texttt{[E]}, a \SI{115200}{\baud} \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, com base em \texttt{termolog/firmware/termolog/no\_borda/no\_borda.ino} e no \texttt{README.md} de \texttt{termolog/}. O nó central usa o mesmo módulo LoRa nos mesmos pinos e o WiFi interno.}
+\end{table}
+
+\noindent O mapa da AP1, com o DHT22 no GPIO4, o buzzer e o LED de alarme,
+fica abaixo como histórico.
+
+\begin{table}[H]
+\centering
+\caption{Mapa de barramento do nó da AP1 (histórico)}
 \label{tab:barramento}
 \scriptsize
 \setlength{\tabcolsep}{3.5pt}
@@ -79,4 +103,12 @@ I\textsuperscript{2}C, SPI, 1-Wire, UART ou analógico (ADC);
     agora não pesa; a mediana de 5 amostras da AP1 seguraria o laço por
     cerca de \SI{8,4}{\second}, o que ainda cabe
     (Seção~\ref{sec:firmware-com}).
+  \item[5. O que mudou com o LoRa (AP3).]\hfill\\
+    O RST do módulo LoRa ocupa o GPIO4, onde ficava o dado do DHT22, que
+    foi para o GPIO22. O SPI usa os pinos padrão do VSPI (18, 19 e 23), e a
+    seleção fica no GPIO5. O GPIO2, de \emph{strapping}, recebe o DIO0 do
+    rádio, uma saída do módulo que fica em nível baixo no boot e não
+    atrapalha a partida. O buzzer (GPIO26) e o LED de alarme (GPIO27)
+    saíram, e o LED infravermelho ocupa o GPIO17. A espera do DHT22 deixou
+    de concorrer com o rádio: a rajada termina antes de o LoRa transmitir.
 \end{description}

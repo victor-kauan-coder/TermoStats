@@ -53,14 +53,18 @@ try:
             with open(os.path.join(o, "alarmes.csv"), newline="", encoding="utf-8") as f:
                 al = [(float(r["ts"]), r["direcao"]) for r in csv.DictReader(f) if r["metodo"] == "taxa"]
             det = 0
+            atrasos_c = []
             for t, e, d in EV[c]:
                 ok = [ta for ta, da in al if t - e <= ta <= t + 3600 and da == d]
                 if ok:
                     det += 1
                     atrasos.append((ok[0] - t) / 60)
+                    atrasos_c.append((ok[0] - t) / 60)
             fora = sum(1 for ta, _ in al if not any(t - e <= ta <= t + 3600 for t, e, _ in EV[c]))
             linha[f"{c}_detectados"] = f"{det}/{len(EV[c])}"
             linha[f"{c}_fora_de_evento"] = fora
+            atrasos_c.sort()
+            linha[f"{c}_atraso_mediano_min"] = round(atrasos_c[len(atrasos_c) // 2], 1) if atrasos_c else ""
         atrasos.sort()
         linha["atraso_min_min"] = round(atrasos[0], 1) if atrasos else ""
         linha["atraso_max_min"] = round(atrasos[-1], 1) if atrasos else ""

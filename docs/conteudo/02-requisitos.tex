@@ -16,90 +16,133 @@ Capítulo~\ref{cap:testes} com um caso de teste correspondente.
 
 \section{Requisitos funcionais}
 
-\begin{table}[H]
-\centering
-\caption{Requisitos funcionais do \nomeciclo}
-\label{tab:rf}
-\footnotesize
-\begin{tabular}{@{}L{1.5cm}L{6.0cm}L{6.4cm}@{}}
+Na AP3, os requisitos passam a descrever o \textbf{produto}, e não mais o
+nó isolado da AP1 nem o nó da campanha da AP2. Três decisões do ciclo
+mudaram o texto de requisitos antigos: o alarme local saiu e o aviso
+passou a ser a notificação do servidor (\DP{14}); o rádio passou a ser o
+LoRa com um nó central (\DP{8}); e o MQTT saiu do produto. Os números dos
+requisitos foram mantidos, para a rastreabilidade com os relatórios
+anteriores. Quando o texto mudou, a linha leva \enquote{(revisto)}.
+
+{\footnotesize
+\begin{longtable}{@{}L{1.5cm}L{6.0cm}L{6.4cm}@{}}
+\caption{Requisitos funcionais do \nomeciclo}\label{tab:rf}\\
 \toprule
 \textbf{ID} & \textbf{O sistema deve:} & \textbf{Critério de aceitação} \\
 \midrule
-RF-01 & medir temperatura e umidade relativa a cada 10 min
-      & intervalo de 10 min $\pm$ 10\,\% em 20 ciclos consecutivos \\
-RF-02 & comparar cada leitura contra uma faixa de referência
-        (mínimo e máximo) configurável por ambiente
-      & faixa alterável sem recompilar o \emph{firmware}; 10 mudanças
-        de faixa em 10 tentativas, verificadas em bancada \\
-RF-03 & acionar alarme sonoro e visual local quando a temperatura ou a
-        umidade saírem da faixa configurada
-      & 10 disparos em 10 ensaios com leitura fora da faixa \\
-RF-04 & cessar o alarme quando a leitura retornar à faixa configurada
-      & alarme cessa em até 1 ciclo de leitura (10 min) após o retorno \\
+\endfirsthead
+\multicolumn{3}{@{}l}{\footnotesize\itshape Tabela~\ref{tab:rf} --- continuação}\\
+\toprule
+\textbf{ID} & \textbf{O sistema deve:} & \textbf{Critério de aceitação} \\
 \midrule
-\multicolumn{3}{@{}l}{\emph{Requisitos de comunicação e de dados (AP2)}} \\
+\endhead
 \midrule
-RF-05 & publicar cada leitura no \emph{broker} MQTT, no tópico de
-        telemetria e no formato do contrato de dados
-        (Seção~\ref{sec:contrato-dados}), a cada \texttt{periodo\_s}
-        (\SI{5}{\second} na campanha), com QoS~1
-      & 100 mensagens consecutivas no CSV do gravador com intervalo
-        de \texttt{periodo\_s} $\pm$ 10\,\%; zero mensagens fora do contrato no
-        \texttt{qualidade.py} \\
-RF-06 & reconectar sozinho à rede e ao \emph{broker} depois de uma queda,
-        guardando as leituras do período em uma fila local
-      & roteador desligado por \SI{2}{\minute}: nó volta a publicar
-        sozinho em até \SI{30}{\second} depois que o roteador volta
-        (reassociação, DHCP de $\approx$\SI{1,5}{\second}, tentativa do
-        \emph{broker} a cada \SI{5}{\second} e TLS), e as leituras do
-        período chegam ao CSV, em 1 de 1 ensaio \\
-RF-07 & indicar no tópico \texttt{status} que está \texttt{online} ao
-        conectar e \texttt{offline} quando cai sem avisar (testamento)
-      & alimentação cortada: \texttt{offline} aparece em até \SI{45}{\second}
-        ($1{,}5 \times$ o \emph{keepalive} de \SI{30}{\second}), cronometrado no MQTT
-        Explorer ou no CSV do gravador, em 1 de 1 ensaio \\
-RF-08 & identificar cada leitura por \texttt{id}, \texttt{boot},
-        \texttt{seq} e \texttt{ts} (hora do NTP)
-      & após reinício pelo botão EN, \texttt{boot} muda e o
-        \texttt{qualidade.py} não acusa duplicata nem perda falsa;
-        leituras anteriores ao NTP saem com \texttt{ts} \texttt{null} e
-        são contadas \\
+\multicolumn{3}{@{}r}{\footnotesize\itshape continua na próxima página}\\
+\endfoot
 \bottomrule
-\end{tabular}
+\endlastfoot
+RF-01 & medir temperatura e umidade relativa a cada 10 min em produção, e
+        a cada \SI{60}{\second} no modo de teste (\DP{11})
+      & intervalo dentro de $\pm$10\,\% do período em 20 ciclos
+        consecutivos \\
+RF-02 & comparar cada leitura contra a faixa da sala, editável no painel
+        sem recompilar nada
+      & faixa trocada pelo painel; a leitura seguinte é julgada pela faixa
+        nova; 10 trocas em 10 tentativas \\
+RF-03 (revisto) & notificar por Telegram e e-mail toda saída de faixa
+        da sala (\DP{14})
+      & 10 saídas de faixa notificadas nos dois canais \\
+RF-04 (revisto) & manter um único alerta pendente por sala e tipo, até
+        alguém reconhecer e encerrar o caso com a ação corretiva
+      & a sala volta a \enquote{ok} na primeira leitura dentro da faixa;
+        nenhuma notificação nova enquanto o alerta está pendente \\
+RF-05 (revisto) & levar cada leitura do nó de borda ao servidor: LoRa até
+        o nó central e HTTPS em lote até a API
+      & toda janela com leitura válida chega ao banco; zero lotes
+        recusados pela API \\
+RF-06 (revisto) & não perder leitura quando o WiFi ou a API caem
+        (fila na \emph{flash} do nó central)
+      & API fora do ar: as leituras do período chegam depois, com a hora
+        da medição, sem buraco na série \\
+RF-07 (revisto) & mostrar no painel que o nó central parou de falar
+        (\emph{heartbeat} de \SI{60}{\second})
+      & gateway sem contato há mais de \SI{3}{\minute} aparece como
+        \emph{offline} no painel \\
+RF-08 (revisto) & identificar cada leitura pelo sensor, pela hora do NTP no
+        nó central e pela \texttt{seq} entre os nós, e registrar os
+        reinícios do nó de borda (\texttt{boot} na NVS)
+      & nenhuma leitura sem hora; reenvio descartado pela \texttt{seq};
+        \texttt{boot} constante nos despertares do \emph{deep sleep} e
+        diferente depois de um reinício \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Requisitos novos da AP3 (pipeline, detecção e previsão)}} \\
+\midrule
+RF-09 & gerar a série limpa de uma coleta a partir da API, por
+        \emph{scripts} reprodutíveis
+      & mesma entrada $\rightarrow$ mesmo \emph{hash} SHA-256 da série;
+        contagens conferidas contra os logs do nó de borda e do nó central \\
+RF-10 & nunca interpolar lacunas; descartar duplicata pelo par
+        (\texttt{id}, \texttt{ts}), nunca pela \texttt{seq}
+      & nenhum valor criado pela limpeza; descartes listados em arquivo \\
+RF-11 & prever no servidor a temperatura de cada sensor 30 minutos à
+        frente, com a faixa p10--p90, a cada leitura nova
+      & previsão gravada antes da rodada seguinte (\SI{60}{\second}); a
+        avaliação offline usa as mesmas funções do servidor \\
+RF-12 & reconhecer a mudança brusca de temperatura e abrir no painel um
+        alerta \enquote{subindo} ou \enquote{caindo}, um por episódio
+      & alerta aberto na leitura em que a taxa passa do limiar; nenhum
+        alerta repetido enquanto a mudança segue no mesmo sentido \\
+RF-13 & manter a regra de faixa decidindo a notificação, com a previsão e
+        o detector ligados
+      & a previsão e o detector não suprimem, não atrasam e não disparam a
+        notificação de faixa nem o controle do ar-condicionado \\
+RF-14 & oferecer o modo de teste a \SI{60}{\second} para as coletas e a
+        apresentação, com o mesmo modelo de produção
+      & a cadeia leitura $\rightarrow$ API $\rightarrow$ painel
+        $\rightarrow$ previsão funciona na taxa de teste; passo e
+        horizonte em tempo físico \\
+\end{longtable}
+\vspace{-0.6\baselineskip}
 \fonte{Elaborada pela equipe.}
-\end{table}
+}
 
 \section{Requisitos não funcionais}
 
-\begin{orientacao}
-Aqui entram autonomia, tempo de resposta, faixa de operação, custo,
-robustez a falta de energia e facilidade de manutenção. Cada um com
-número. \enquote{Deve ter baixo consumo} não é requisito;
-\enquote{deve operar 7 dias com uma bateria de \SI{2600}{\mAh}} é, e é
-verificável contra o Apêndice~\ref{ap:energia}.
-\end{orientacao}
-
-\begin{table}[H]
-\centering
-\caption{Requisitos não funcionais}
-\label{tab:rnf}
-\footnotesize
-\begin{tabular}{@{}L{1.5cm}L{4.6cm}L{3.2cm}L{4.1cm}@{}}
+{\footnotesize
+\begin{longtable}{@{}L{1.5cm}L{4.4cm}L{3.6cm}L{4.0cm}@{}}
+\caption{Requisitos não funcionais}\label{tab:rnf}\\
 \toprule
 \textbf{ID} & \textbf{Atributo} & \textbf{Valor alvo} & \textbf{Como se verifica} \\
 \midrule
-RNF-01 & Autonomia do nó de borda sem rede elétrica & $\geq$ \SI{30}{dias} com uma 18650 de \SI{2600}{\mAh}, contando o rádio (o alvo da AP1, que só tinha o sensoriamento) & Apêndice~\ref{ap:energia}, com o custo medido do rádio (Seção~\ref{sec:custo-radio}), + \CT{07}; sem bateria de teste \\
-RNF-02 & Latência entre leitura fora da faixa e alarme & $\leq$ \SI{2}{\second} (observado: $\approx$\SI{5}{\second}) & \CT{03}, cronometrado \\
-RNF-03 & Custo de materiais por ponto de medição & $\leq$ R\$\,150,00 & lista da Seção~\ref{sec:bom} \\
-RNF-04 & Faixa de operação do sensor & conforme folha de dados do DHT22 & \folhadedados{} + ensaio nos extremos da faixa (não feito) \\
-RNF-05 & Robustez à interferência eletromagnética de aparelhos de climatização próximos & leitura estável (sem \emph{outlier}) com o compressor/ar-condicionado em operação & \CT{14} (campanha, com o ar-condicionado ligado); ensaio dedicado junto ao compressor pendente \\
-RNF-06 & Alcance entre o nó e o primeiro ponto com internet (Seção~\ref{sec:local}) & RSSI p10 $\geq$ \SI{-86}{dBm} no ponto de instalação, com o nó a até \SI{8}{\metre} e uma parede de alvenaria do ponto de acesso (bateria de 24/10: sem perda até esse nível) & \CT{15}, RSSI medido por \SI{10}{\minute} no ponto antes de fixar o nó \\
-RNF-07 & Completude do conjunto de dados na campanha & $\geq$ 95\,\% das leituras esperadas & \texttt{qualidade.py} (Seção~\ref{sec:qualidade}) + \CT{14} \\
-RNF-08 & Tolerância à parada do gravador & nenhuma leitura perdida com o gravador parado por até 10\,min (sessão persistente) & \CT{12} \\
+\endfirsthead
+\multicolumn{4}{@{}l}{\footnotesize\itshape Tabela~\ref{tab:rnf} --- continuação}\\
+\toprule
+\textbf{ID} & \textbf{Atributo} & \textbf{Valor alvo} & \textbf{Como se verifica} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{@{}r}{\footnotesize\itshape continua na próxima página}\\
+\endfoot
 \bottomrule
-\end{tabular}
-\fonte{Elaborada pela equipe.}
-\end{table}
+\endlastfoot
+RNF-01 & Autonomia do nó de borda a 600\,s, com a rajada e o LoRa & $\geq$ \SI{30}{dias} com uma 18650 de \SI{2600}{\mAh} & Apêndice~\ref{ap:energia}, com o tempo acordado medido no chip \\
+RNF-02 (revisto) & Latência entre a leitura fora da faixa e a notificação & $\leq$ janela + ciclo do nó central + \SI{60}{\second} & verificação da notificação (\CT{03R}) \\
+RNF-03 & Custo de materiais por ponto de medição & $\leq$ R\$\,150,00 & lista da Seção~\ref{sec:bom} \\
+RNF-04 & Faixa de operação do sensor & conforme folha de dados do DHT22 & \folhadedados{} \\
+RNF-05 & Robustez a leitura espúria, com o ar-condicionado em operação & nenhum pico isolado na série enviada; amostra desviada rejeitada pela mediana & amostras brutas do log \texttt{[C]} (\CT{23}) \\
+RNF-06 (revisto) & Alcance entre o nó de borda e o nó central & perda de leitura depois das 3 tentativas $\leq$ 1\,\%; RSSI e SNR declarados & log \texttt{[R]} do nó central (\CT{25}) \\
+RNF-07 & Completude da série & $\geq$ 95\,\% das leituras esperadas & \texttt{resumo\_coleta.py} (\CT{20}) \\
+RNF-08 (revisto) & Tolerância à parada do servidor & nenhuma leitura perdida com a API parada por até 10\,h & fila do nó central (\CT{21}) \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Requisitos novos da AP3}} \\
+\midrule
+RNF-09 & Desempenho do detector de mudança brusca na sessão de teste & $\geq$ 90\,\% dos eventos na direção certa; $\leq$ 1 alarme fora de evento por dia; atraso mediano $\leq$ \SI{15}{\minute} & validação por sessão inteira (\CT{26}) \\
+RNF-10 & Desempenho da previsão & MAE $\leq$ 0,8 $\times$ o MAE da persistência, no horizonte de 30 min & avaliação offline (\CT{27}) \\
+RNF-11 & Custo da inferência no servidor & tempo por previsão $\ll$ intervalo da tarefa (\SI{60}{\second}) & avaliação offline (\CT{28}) \\
+\end{longtable}
+\vspace{-0.6\baselineskip}
+\fonte{Elaborada pela equipe. Os limiares do RNF-09 foram fixados pela equipe para o uso do alerta: com 1 alarme falso por dia, o alerta ainda é lido; com 15 min de atraso, ele ainda chega antes de o evento terminar, que leva de 15 a 30 min.}
+}
 
 \section{Restrições}
 
@@ -148,6 +191,16 @@ restrição descoberta na apresentação é desculpa.
     decisão aponta LoRa/LoRaWAN --- a candidata citada na AP1 ---, mas a
     campanha deste ciclo foi feita com o rádio WiFi do ESP32, e o enlace
     LoRa fica para quando o módulo chegar;
+  \item \textbf{(AP3)} há uma sala de teste e um nó de borda: os 14
+    eventos anotados são todos do mesmo tipo (liga e desliga do
+    ar-condicionado). Um modelo treinado só com esses dados aprenderia a
+    sala, e não a tarefa (\DP{17});
+  \item \textbf{(AP3)} o ESP32 tem \SI{4}{\mega\byte} de \emph{flash} e
+    \SI{520}{\kilo\byte} de SRAM, e o nó de borda passa a maior parte do
+    tempo em \emph{deep sleep}: modelos de previsão com milhões de
+    parâmetros não cabem nele (\DP{9});
+  \item \textbf{(AP3)} o prazo do ciclo limitou as coletas a 25 horas
+    no total, em dois dias (30/11 e 05/12);
   \item \textbf{(AP2)} a campanha de coleta é remota e ocorre entre 19 e
     25/10, o que limita a duração máxima da série e o número de ciclos
     diários que ela pode mostrar.
@@ -155,8 +208,8 @@ restrição descoberta na apresentação é desculpa.
 
 \section{Rastreabilidade}
 \label{sec:rastreabilidade}
-% AP2: as linhas RF-01 a RNF-05 trazem a situação ao fim da AP1. Atualizem
-% a coluna "Situação" depois dos testes deste ciclo.
+% AP3: situação ao fim da AP3. As situações da AP1 e da AP2 estão nos
+% relatórios desses ciclos.
 
 \begin{orientacao}
 Uma linha por requisito, ligando-o à seção que descreve como ele foi
@@ -183,23 +236,32 @@ sem implementação.
 \endfoot
 \bottomrule
 \endlastfoot
-RF-01  & Seção~\ref{sec:firmware} & \CT{01} & atendido (estimado) --- 100 ciclos seguidos sem falha em modo acelerado; com a parte ativa deduzida do ensaio ($\approx$\SI{8,7}{\second}) e o sono de \SI{600}{\second}, o ciclo fica em $\approx$\SI{608,7}{\second}, 1,5\,\% acima de \SI{10}{\minute}, dentro dos $\pm$10\,\% \\
-RF-02  & Seção~\ref{sec:firmware}  & \CT{02}, \CT{06} & parcial --- a faixa gravada sobrevive ao reinício (\CT{06}), mas a troca de faixa falhou em bancada (\CT{02}) \\
-RF-03  & Seção~\ref{sec:firmware}  & \CT{03} & parcial --- dispara corretamente, mas latência acima da meta \\
-RF-04  & Seção~\ref{sec:firmware}  & \CT{04} & parcial --- constatado informalmente, sem log formal \\
-RNF-01 & Apêndice~\ref{ap:energia}, Seção~\ref{sec:custo-radio} & \CT{07} & parcial --- com o nó central e LoRa (\DP{6}), $\approx$29 dias estimados pela folha de dados, perto do alvo; com WiFi direto, 21 dias medidos no tempo de rádio; sem ensaio com bateria real \\
-RNF-02 & Seção~\ref{sec:firmware}  & \CT{03} & não atendido --- meta de \SI{2}{\second}, observado $\approx$\SI{5}{\second} no monitor serial, sem cronômetro externo \\
-RNF-03 & Seção~\ref{sec:bom}       & --      & atendido no protótipo montado --- R\$\,105,20 $\leq$ R\$\,150,00; com o módulo LoRa do produto, R\$\,145,20 a 165,20 (\estimativa), no limite do teto \\
-RNF-04 & Seção~\ref{sec:sinal}     & --      & não testado --- nenhum ensaio nos extremos da faixa do sensor (o \CT{05}, sensor desconectado, é teste de robustez) \\
-RNF-05 & Seção~\ref{sec:sinal}, Seção~\ref{sec:dataset} & \CT{14} & parcial --- na campanha, \SI{33}{\minute} com o ar-condicionado ligado no cômodo e nenhum salto entre leituras consecutivas, mas sem ensaio dedicado e com o nó fora do fluxo de ar \\
+RF-01  & Seção~\ref{sec:firmware-borda} & \CT{20} & \parcial{} --- no modo de teste, 1345 de 1349 intervalos dentro de \SI{60}{\second} $\pm$ 10\,\% (mediana de \SI{59,4}{\second}); o período de \SI{600}{\second} não foi ensaiado \\
+RF-02  & Seção~\ref{sec:servidor} & \CT{03R} & \parcial{} --- faixa trocada pelo painel e leitura julgada pela faixa nova; verificação funcional, sem as 10 repetições \\
+RF-03  & Seção~\ref{sec:servidor} & \CT{03R} & \parcial{} --- notificação recebida pelo Telegram e pelo e-mail; sem as 10 repetições \\
+RF-04  & Seção~\ref{sec:servidor} & \CT{29} & \aprovado{} --- ciclo pendente, reconhecido e encerrado, sem renotificar, coberto pelos testes automatizados do servidor \\
+RF-05  & Seções~\ref{sec:firmware-borda} e~\ref{sec:firmware-central} & \CT{20}, \CT{21} & \aprovado{} --- 1513 leituras no banco, nenhum lote recusado \\
+RF-06  & Seção~\ref{sec:firmware-central} & \CT{21} & \aprovado{} --- API fora por 10,5\,h, 636 leituras entregues depois, sem buraco \\
+RF-07  & Seção~\ref{sec:firmware-central} & \CT{29} & \aprovado{} --- \emph{heartbeat} e \emph{gateway} \emph{offline} após \SI{3}{\minute} cobertos pelos testes automatizados \\
+RF-08  & Seções~\ref{sec:firmware-borda} e~\ref{sec:firmware-central} & \CT{22} & \aprovado{} --- \texttt{boot} constante entre despertares do \emph{deep sleep} e diferente depois dos reinícios de 05/12; nenhuma leitura sem hora; 14 reenvios descartados \\
+RF-09  & Seção~\ref{sec:pipeline} & \CT{18} & \aprovado{} --- \emph{hash} das séries registrado; grade refeita com os mesmos valores \\
+RF-10  & Seção~\ref{sec:pipeline} & \CT{19} & \aprovado{} --- nenhum descarte nem valor criado \\
+RF-11  & Seções~\ref{sec:servidor} e~\ref{sec:previsao} & \CT{27}, \CT{29} & \aprovado{} --- previsão gravada a cada rodada, com a faixa p10--p90, e mostrada no painel \\
+RF-12  & Seções~\ref{sec:servidor} e~\ref{sec:deteccao} & \CT{26}, \CT{29} & \aprovado{} --- um alerta por episódio, no sentido certo \\
+RF-13  & Seção~\ref{sec:custo-modelo} & \CT{29} & \aprovado{} --- a mudança brusca não é notificada, e a previsão não toca nos alertas nem no ar \\
+RF-14  & Seção~\ref{sec:coletas} & \CT{20} & \aprovado{} --- as duas coletas inteiras rodaram a \SI{60}{\second}, do sensor ao painel \\
 \midrule
-RF-05  & Seções~\ref{sec:firmware-com} e~\ref{sec:contrato-dados} & \CT{08} & atendido --- 439 leituras seguidas a cada \SI{5}{\second}; nenhuma fora do contrato \\
-RF-06  & Seção~\ref{sec:firmware-com}  & \CT{09} & parcial --- reconecta sozinho: nas 553 quedas da conexão com o \emph{broker} na campanha, o \texttt{online} voltou em \SI{3,5}{\second} na mediana e em até \SI{30}{\second} em 552 delas; depois da queda do roteador, a volta foi estimada em $\approx$\SI{8}{\second}. Não há fila local: a queda de \SI{101}{\second} perdeu cerca de 19 leituras \\
-RF-07  & Seções~\ref{sec:firmware-com} e~\ref{sec:topicos} & \CT{10} & atendido --- \texttt{offline} publicado pelo \emph{broker} entre 40 e \SI{45}{\second} depois do corte (\SI{46}{\second} depois da última leitura no CSV, menos o trânsito de $\approx$\SI{1}{\second} até o gravador) \\
-RF-08  & Seções~\ref{sec:firmware-com} e~\ref{sec:contrato-dados} & \CT{11}, \CT{13} & parcial --- \texttt{id}, \texttt{seq} e \texttt{ts} certos, nenhum \texttt{ts} nulo; falta o \texttt{boot} \\
-RNF-06 & Seções~\ref{sec:local} e~\ref{sec:tecnologia} & \CT{15} & atendido --- no ponto onde o nó foi instalado neste ciclo, RSSI de \SI{-15}{} a \SI{-29}{dBm}, mais de \SI{55}{\deci\bel} acima do mínimo, com o roteador no mesmo ambiente; regra medida em ambiente de teste (24/10). A farmácia não foi medida \\
-RNF-07 & Seção~\ref{sec:qualidade}     & \CT{14} & não atendido --- completude de 63,1\,\% (96\,\% nas fases estáveis) \\
-RNF-08 & Seção~\ref{sec:topicos}       & \CT{12} & parcial --- \SI{8,7}{\minute} de gravador parado sem perda; os \SI{10}{\minute} da meta não foram ensaiados \\
+RNF-01 & Apêndice~\ref{ap:energia} & \CT{24} & \parcial{} --- 32 dias estimados com o tempo acordado medido no chip (\SI{9,14}{\second}); bateria não medida \\
+RNF-02 & Seção~\ref{sec:servidor} & \CT{03R} & \parcial{} --- notificação verificada; latência não cronometrada \\
+RNF-03 & Seção~\ref{sec:bom} & --- & \parcial{} --- nó de borda de R\$\,122,60 a 142,60 numa placa definitiva, dentro do teto; com protoboard, de R\$\,137,60 a 157,60 (preço do LoRa estimado) \\
+RNF-04 & Seção~\ref{sec:sinal} & --- & não testado --- vale a folha de dados do DHT22 \\
+RNF-05 & Seção~\ref{sec:firmware-borda} & \CT{23} & \aprovado{} --- 26 amostras desviadas até \SI{0,5}{\celsius} rejeitadas pela mediana, com o compressor ciclando \\
+RNF-06 & Seção~\ref{sec:lora} & \CT{25} & \aprovado{} (sala de teste) --- 0 perdas em 1351 janelas; SNR mínimo de +7,8\,dB \\
+RNF-07 & Seção~\ref{sec:coletas} & \CT{20} & \aprovado{} --- completude de 100\,\% nas duas coletas \\
+RNF-08 & Seção~\ref{sec:lora} & \CT{21} & \aprovado{} --- 10,5\,h de API parada sem perda \\
+RNF-09 & Seção~\ref{sec:deteccao} & \CT{26} & \aprovado{} --- 11/11 na sessão de teste, 0 alarme fora de evento, atraso de \SI{9,0}{\minute} \\
+RNF-10 & Seção~\ref{sec:previsao} & \CT{27} & \reprovado{} --- MAE de 1,13 e 0,96 vez o da persistência, contra 0,8 \\
+RNF-11 & Seção~\ref{sec:otimizacao} & \CT{28} & \aprovado{} --- 10 a \SI{11}{\milli\second} por previsão, contra \SI{60}{\second} de intervalo \\
 \end{longtable}
 \vspace{-0.6\baselineskip}
 \fonte{Elaborada pela equipe.}

@@ -24,9 +24,47 @@ Se o nó deixou de usar \emph{deep sleep} para manter a conexão com o
 estados da Seção~\ref{sec:firmware}.
 \end{orientacao}
 
+\noindent\textbf{Na AP3}, a tabela é a do nó de borda do produto, com o
+tempo acordado medido no próprio chip. A tabela da AP1 e da AP2 vem logo
+depois, como histórico.
+
 \begin{table}[H]
 \centering
-\caption{Orçamento de energia do protótipo}
+\caption{Orçamento de energia do nó de borda do produto, a 600\,s (AP3)}
+\label{tab:energia-ap3}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{2.6cm}L{3.0cm}R{1.5cm}R{1.7cm}R{1.3cm}R{1.6cm}L{2.4cm}@{}}
+\toprule
+\textbf{Estado} & \textbf{O que está ligado} & \textbf{Corrente (mA)}
+& \textbf{Duração por ciclo (s)} & \textbf{Ciclos /dia}
+& \textbf{Carga (mA$\cdot$h /dia)} & \textbf{Origem do número} \\
+\midrule
+acordado & ESP32 ativo + DHT22 (rajada de 5 amostras, mediana, log) & 46,5 & 9,14 & 144 & 17,00 & \bancada{} (tempo, \texttt{acordado\_ms}, mediana de 1351 janelas) + \folhadedados{} (corrente) \\
+transmite & SX1276 a +17\,dBm, 12 bytes em SF7 (acréscimo sobre o ESP32 ativo) & 87,0 & 0,041 & 144 & 0,14 & \folhadedados{} (corrente) + conta do tempo no ar \\
+espera a confirmação & SX1276 recebendo (pior caso: \SI{1}{\second}) & 10,8 & até 1,0 & 144 & até 0,43 & \folhadedados \\
+dorme & ESP32 em \emph{deep sleep}; LoRa em \emph{sleep} & 2,0 & 590,86 & 144 & 47,27 & \bancada{} (corrente da placa, AP1) \\
+\midrule
+\multicolumn{5}{@{}r}{\textbf{Total diário a 600\,s}} & \textbf{64,8} & \\
+\multicolumn{5}{@{}r}{\textbf{Autonomia com 2600\,mAh $\times$ 0,8}} & \textbf{32 dias} & \estimativa \\
+\multicolumn{5}{@{}r}{\textbf{Total diário a 60\,s (modo de teste)}} & $\approx$\textbf{216} & 10 dias \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe. O tempo acordado já inclui a transmissão e a espera da confirmação; as duas linhas do rádio são só o acréscimo de corrente sobre o ESP32 ativo, contado à parte por segurança. A \SI{60}{\second}: 9,14\,s $\times$ 46,5\,mA $\times$ 1440 + 50,86\,s $\times$ 2\,mA $\times$ 1440, mais o rádio, divididos por 3600.}
+\end{table}
+
+\noindent\textbf{O que a tabela da AP3 decide.} O nó do produto não
+associa ao WiFi: o rádio, que na AP2 respondia por 30\,\% do consumo, agora
+soma menos de 1\,\%. O \emph{deep sleep} volta a dimensionar o sistema,
+com 73\,\% da carga diária, e a corrente de \SI{2}{\milli\ampere} da placa
+D1 R32 dormindo, medida na AP1, é quem limita a autonomia. Uma placa com
+regulador de baixa corrente de repouso, ou o ESP32 sem a placa de
+desenvolvimento, é o caminho para passar de um mês. A autonomia continua
+estimada: a corrente na linha da bateria não foi medida.
+
+\begin{table}[H]
+\centering
+\caption{Orçamento de energia do protótipo da AP1 e da AP2 (histórico)}
 \label{tab:energia}
 \scriptsize
 \setlength{\tabcolsep}{3.5pt}

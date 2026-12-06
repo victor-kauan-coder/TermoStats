@@ -53,6 +53,12 @@ Documento de trabalho (não é parte do relatório). Entrada: `Relatorio-TermoLO
    - Dependência: torch + chronos-forecasting são opcionais.
    - **Avaliação offline:** `previsao/avaliar.py`, que usa as mesmas funções de série e de previsão do backend.
 
+**Revisto em 06/12** com as decisões das duas coletas (30/11 e 05/12) e do relatório final:
+- **DP-10 revista: duas tarefas.** Além da previsão de 30 min (regressão), o servidor **classifica cada leitura** como estável, subindo ou caindo (detecção de mudança brusca). Motivo: nas duas coletas, o Chronos-Bolt empata com a persistência (MAE 1,16 e 1,99 °C contra 1,03 e 2,07), porque o erro está nos 30 min depois de cada liga/desliga do ar, que nada na série antecipa.
+- **DP-18 (nova): detector = taxa de Theil-Sen dos últimos 15 min, alarme acima de 0,17 °C/min**, um por episódio, só no painel (não notifica). Comparado com Page-Hinkley, CUSUM e "surpresa" (`dados/coleta_ap3_2/deteccao-analise-3.md`). **Validação por sessão inteira** (`previsao/validacao_sessao.py`): calibrado na coleta 1, acertou 11/11 na coleta 2 sem alarme falso; calibrado na coleta 2, deu 32 alarmes falsos na coleta 1.
+- **Modelo do painel: Chronos-Bolt tiny** (o mesmo erro do base, 24 vezes menor, 6 a 8 vezes mais rápido).
+- Testes feitos e números estão no relatório (`docs/`, Caps. 5 a 8). Não executados: CT-01R a 600 s, CT-07R (corrente), latência da notificação cronometrada; CT-05R reprovado (o nó reinicia com o DHT22 solto).
+
 **O que a AP3 exige, conferido nos PDFs do curso `[V]`.**
 
 | Fonte | O que pede |

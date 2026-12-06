@@ -1,9 +1,71 @@
 % =====================================================================
 %  Apêndice F — Registro da campanha de coleta (existe a partir da AP2)
-%  Campanha remota de 19 a 25/10.
+%  Campanha remota de 19 a 25/10 (AP2) e coletas de 30/11 e 05/12 (AP3).
 % =====================================================================
-\chapter{Registro da campanha de coleta}
+\chapter{Registro das coletas}
 \label{ap:campanha}
+
+\section*{Coletas da AP3}
+\phantomsection
+\addcontentsline{toc}{section}{Coletas da AP3}
+
+\begin{table}[H]
+\centering
+\caption{Diário das coletas da AP3}
+\label{tab:diario-ap3}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{2.8cm}L{7.4cm}L{4.2cm}@{}}
+\toprule
+\textbf{Quando} & \textbf{O que aconteceu} & \textbf{Como a equipe soube} \\
+\midrule
+30/11 18:54 & início da coleta 1: nó de borda e nó central no USB, API no ar & primeira leitura no banco e no log \texttt{[C]} \\
+01/12 00:37--01:27 & computador suspenso; a API cai junto & buraco nos dois logs; lote de 50 leituras às 01:27 \\
+01/12 04:27--06:00 & computador suspenso de novo & lote de 93 leituras às 06:00 \\
+01/12 09:21 & fim da coleta 1 (877 leituras) & exportação pela API \\
+05/12 14:01 & início da coleta 2, com a API desligada & log \texttt{[R]}: leituras guardadas na \emph{flash} \\
+05/12 14:04--14:06 & o nó de borda reinicia; o \texttt{boot} sobe de 8 para 12 & log \texttt{[C]}; nenhuma leitura perdida \\
+05/12 22:46--22:51 & computador suspenso & buraco nos dois logs \\
+06/12 00:26 & Docker no ar: o nó central entrega a fila em 12 lotes & log do nó central; 636 aceitas, 0 recusadas \\
+06/12 00:29 & fim da coleta 2 (636 leituras) & exportação pela API \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, a partir dos logs seriais e das análises em \texttt{dados/coleta\_ap3*/}.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Eventos anotados nas coletas da AP3 (o gabarito do detector)}
+\label{tab:eventos-ap3}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{1.4cm}L{2.6cm}L{2.6cm}C{1.6cm}L{2.2cm}L{3.6cm}@{}}
+\toprule
+\textbf{Coleta} & \textbf{Instante} & \textbf{Evento} & \textbf{Erro da hora} & \textbf{Direção esperada} & \textbf{Alerta do detector (0,17\,\si{\celsius\per\minute})} \\
+\midrule
+1 & 30/11 20:23:14 & ar desligado & \SI{50}{\second} & sobe & 20:30:39 (+7,4 min) \\
+1 & 30/11 21:32:01 & ar religado & \SI{50}{\second} & desce & 21:40:56 (+8,9 min) \\
+1 & 01/12 06:01:39 & ar desligado & 0 & sobe & 06:11:47 (+10,1 min) \\
+2 & 05/12 14:07:47 & ar ligado & 0 & desce & 14:16:35 (+8,8 min) \\
+2 & 05/12 14:48:06 & ar desligado & 0 & sobe & 14:57:10 (+9,1 min) \\
+2 & 05/12 15:08:31 & ar ligado & 0 & desce & 15:17:57 (+9,4 min) \\
+2 & 05/12 15:48:34 & ar desligado & 0 & sobe & 15:57:34 (+9,0 min) \\
+2 & 05/12 16:08:54 & ar ligado & 0 & desce & 16:19:20 (+10,4 min) \\
+2 & 05/12 16:57:04 & ar desligado & 0 & sobe & 17:05:52 (+8,8 min) \\
+2 & 05/12 17:36:28 & ar ligado & 0 & desce & 17:45:29 (+9,0 min) \\
+2 & 05/12 18:29:14 & ar desligado & 0 & sobe & 18:37:57 (+8,7 min) \\
+2 & 05/12 19:14:51 & ar ligado & 0 & desce & 19:23:29 (+8,6 min) \\
+2 & 05/12 19:44:48 & ar desligado & 0 & sobe & 19:54:10 (+9,4 min) \\
+2 & 05/12 22:51:25 & ar ligado & 0 & desce & 22:59:19 (+7,9 min) \\
+\bottomrule
+\end{tabular}
+\fonte{Elaborada pela equipe, a partir de \texttt{dados/coleta\_ap3*/eventos\_manual.csv} (anotados na hora com \texttt{gravador/evento.py}) e de \texttt{saida/deteccao\_taxa017/alarmes.csv}. Os dois primeiros eventos da coleta 1 foram anotados depois, com erro estimado de \SI{50}{\second}. Duas mudanças reais não foram anotadas: a subida de 26,8 para \SI{28,3}{\celsius} às 07:47 de 01/12 e a subida lenta até \SI{30,3}{\celsius} antes das 22:51 de 05/12.}
+\end{table}
+
+\section*{Campanha da AP2 (histórico)}
+\phantomsection
+\addcontentsline{toc}{section}{Campanha da AP2 (histórico)}
+
 
 \section*{Diário da campanha}
 \phantomsection
