@@ -1,0 +1,16 @@
+modelo,conjunto,trecho,n,mae,rmse,erro_max,mae_sobre_persistencia,cobertura_p10_p90,tempo_mediana_ms,tempo_p95_ms
+persistencia,teste,tudo,555,2.0679,2.5828,6.5,1.0,,0.0007,0.001
+chronos-bolt-tiny,teste,tudo,555,1.9872,2.5859,6.617,0.9609,0.6541,10.8751,15.79
+chronos-bolt-mini,teste,tudo,555,1.9662,2.5422,6.6292,0.9508,0.6865,16.5457,25.3191
+chronos-bolt-small,teste,tudo,555,1.9644,2.5844,6.6342,0.9499,0.7297,27.5124,42.2891
+chronos-bolt-base,teste,tudo,555,2.0016,2.5948,6.5604,0.9679,0.6667,88.8259,132.8992
+persistencia,teste,rapida,467,2.0493,2.4618,5.7,1.0,,0.0006,0.001
+chronos-bolt-tiny,teste,rapida,467,1.9478,2.4486,6.0395,0.9505,0.666,10.8041,16.0854
+chronos-bolt-mini,teste,rapida,467,1.9299,2.3986,6.0727,0.9417,0.7066,16.2362,25.4154
+chronos-bolt-small,teste,rapida,467,1.9298,2.4549,6.0043,0.9417,0.7537,27.8517,42.6633
+chronos-bolt-base,teste,rapida,467,1.9772,2.4698,6.031,0.9649,0.6809,90.2239,135.6416
+persistencia,teste,estavel,88,2.167,3.1482,6.5,1.0,,0.0007,0.0011
+chronos-bolt-tiny,teste,estavel,88,2.196,3.2181,6.617,1.0134,0.5909,11.2388,14.1035
+chronos-bolt-mini,teste,estavel,88,2.1593,3.1983,6.6292,0.9964,0.5795,18.1893,23.2642
+chronos-bolt-small,teste,estavel,88,2.1478,3.1848,6.6342,0.9911,0.6023,26.0504,33.2018
+chronos-bolt-base,teste,estavel,88,2.131,3.1769,6.5604,0.9834,0.5909,77.3299,108.8284

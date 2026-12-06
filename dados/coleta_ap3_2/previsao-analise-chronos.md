@@ -13,6 +13,8 @@ nestes dados.
 |---|---|
 | `dados/coleta_ap3/saida/previsao_chronos_ctx1/` | previsões e métricas dos 4 modelos na coleta 1 |
 | `dados/coleta_ap3_2/saida/previsao_chronos_ctx1/` | o mesmo na coleta 2 |
+| `dados/coleta_ap3/saida/previsao_chronos_tamanhos/` | os 4 tamanhos do Chronos na coleta 1, com os gráficos (seção 8) |
+| `dados/coleta_ap3_2/saida/previsao_chronos_tamanhos/` | o mesmo na coleta 2 |
 
 ## 1. Como foi feito
 
@@ -124,3 +126,69 @@ ponha `COM_CHRONOS=true` e `PREVISAO_MODELO=chronos-bolt-tiny` no `termolog/.env
 
 As previsões antigas, da persistência, continuam no banco. O gráfico da sala mostra só as do
 modelo configurado, então a linha recomeça a partir da troca.
+
+## 8. Um Chronos maior resolveria? Os quatro tamanhos
+
+Com o tiny ligado no painel, a previsão pareceu "atrasada": no gráfico da sala, quando o ar
+ligou, a linha prevista continuou alta por ~30 min enquanto a temperatura real já caía. Para saber
+se um modelo maior acompanharia melhor, os quatro tamanhos do Chronos-Bolt foram avaliados do
+mesmo jeito da seção 1 (contexto de 1 h, horizonte de 30 min), também em 06/12/2026.
+
+| Modelo | Parâmetros | Coleta 1 | Coleta 2 | Faixa p10–p90 contém o real (c1 / c2) | Tempo por previsão |
+|---|---|---|---|---|---|
+| Persistência | 0 | 1,03 | 2,07 | sem faixa | < 0,01 ms |
+| Chronos tiny | 8,7 mi | 1,16 (1,13) | 1,99 (0,96) | 68 % / 65 % | 10–11 ms |
+| Chronos mini | 21 mi | 1,14 (1,11) | 1,97 (0,95) | 62 % / 69 % | 13–17 ms |
+| Chronos small | 48 mi | 1,18 (1,14) | 1,96 (0,95) | 61 % / 73 % | 20–28 ms |
+| Chronos base | 205 mi | 1,17 (1,14) | 2,00 (0,97) | 57 % / 67 % | 59–89 ms |
+
+MAE em °C, com a razão para a persistência entre parênteses. Por trecho:
+
+| Modelo | C1 rápida | C1 estável | C2 rápida | C2 estável |
+|---|---|---|---|---|
+| Persistência | 1,19 | 0,71 | 2,05 | 2,17 |
+| Chronos tiny | 1,36 | 0,78 | 1,95 | 2,20 |
+| Chronos mini | 1,32 | 0,78 | 1,93 | 2,16 |
+| Chronos small | 1,38 | 0,79 | 1,93 | 2,15 |
+| Chronos base | 1,36 | 0,82 | 1,98 | 2,13 |
+
+**O tamanho não muda o resultado.** O base tem 24 vezes os parâmetros do tiny, é 6 a 9 vezes mais
+lento e erra o mesmo; a faixa dele é até a mais estreita. Nos gráficos (`eventos_todos.png`), as
+quatro curvas quase se sobrepõem, inclusive no atraso.
+
+**Por que a previsão parece atrasada.** Cada ponto da linha prevista é desenhado na hora que ele
+previa, não na hora em que foi feito. O valor das 13:50 foi calculado às 13:20, quando a sala
+estava a ~29,5 °C e o ar ainda não tinha ligado. Nada na série de temperatura das 13:20 indica
+que alguém vai ligar o ar às 13:37, e por isso todos os modelos erram juntos nos 30 min depois de
+cada evento. Nos trechos sem evento (na coleta 2, das 21:30 às 22:50), todos acertam com erro
+perto de zero. O que falta é informação, não capacidade do modelo.
+
+**Decisão.** O tiny continua no painel: um modelo maior custa mais e não acerta mais.
+
+**Caminhos que poderiam ajudar de verdade** (não testados):
+1. **Dar ao modelo o estado do ar-condicionado.** O TermoLOG registra quando manda ligar ou
+   desligar o ar. Um modelo que receba esse estado como entrada extra (covariável) poderia prever a
+   queda logo depois do comando. O Chronos-Bolt não aceita covariáveis; o Chronos-2 aceitaria, a
+   confirmar.
+2. **Mudar a visualização.** Mostrar a trajetória prevista a partir de agora, para os próximos
+   30 min, em vez de cada previsão na hora do alvo. Ela sai sempre da leitura atual e não parece
+   atrasada. O erro é o mesmo; só não engana o olho.
+
+Gráficos em cada pasta `previsao_chronos_tamanhos/`:
+- `eventos_todos.png`: os 4 tamanhos juntos, com a faixa do tiny;
+- `eventos_tiny.png`, `eventos_mini.png`, `eventos_small.png`, `eventos_base.png`: cada tamanho
+  com a faixa dele e a persistência.
+
+Para reproduzir (com o ambiente da seção 6):
+
+```bash
+venv_chronos/Scripts/python.exe previsao/avaliar.py dados/coleta_ap3_2/saida/leituras.csv \
+    --modelos persistencia,chronos-bolt-tiny,chronos-bolt-mini,chronos-bolt-small,chronos-bolt-base \
+    --contexto-h 1 --saida dados/coleta_ap3_2/saida/previsao_chronos_tamanhos
+python previsao/grafico_eventos.py dados/coleta_ap3_2 \
+    --previsoes dados/coleta_ap3_2/saida/previsao_chronos_tamanhos/previsoes.csv \
+    --modelos chronos-bolt-tiny,chronos-bolt-mini,chronos-bolt-small,chronos-bolt-base \
+    -o dados/coleta_ap3_2/saida/previsao_chronos_tamanhos/eventos_todos.png
+```
+
+O mesmo vale para `dados/coleta_ap3`.
