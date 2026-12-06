@@ -21,6 +21,9 @@ Os quatro metodos (nenhum e treinado; DP-17). Todos usam so o passado de cada in
    pares de pontos) das leituras dos ultimos --taxa-janela-min minutos, em degC/min. A mediana
    nao se deixa levar pelos degraus de 0,1 degC do DHT22. Alarme quando |taxa| passa de
    --taxa-limiar (padrao 0,05 degC/min = 3 degC/h); um alarme por episodio (no inicio dele).
+   A janela precisa de --taxa-min-pontos leituras cobrindo --taxa-cobertura dela (padrao 80 %):
+   logo depois do inicio ou de uma lacuna, uma janela curta pegando um pedaco do ciclo do
+   compressor da taxa alta sem a sala estar mudando. Igual ao alertas/mudanca.py do TermoLOG.
 
 2. SURPRESA. Em cada previsao do previsoes.csv (o "agora" foi ts_base, o alvo e ts_alvo), a
    leitura real do alvo cai fora da faixa prevista? Se o modelo tem faixa (p10 < p90, o
@@ -71,6 +74,11 @@ g = p.add_argument_group("taxa de variacao")
 g.add_argument("--taxa-janela-min", type=float, default=15.0)
 g.add_argument("--taxa-limiar", type=float, default=0.05, help="degC/min (padrao 0,05 = 3 degC/h)")
 g.add_argument("--taxa-min-pontos", type=int, default=8, help="leituras minimas na janela")
+g.add_argument("--taxa-cobertura", type=float, default=0.8,
+               help="parte da janela que as leituras precisam cobrir (0,8 = 12 de 15 min); "
+                    "evita a taxa de uma janela curta logo depois do inicio ou de uma lacuna")
+g.add_argument("--taxa-persistencia", type=int, default=1,
+               help="leituras seguidas com |taxa| acima do limiar, no mesmo sentido, para alarmar")
 g = p.add_argument_group("surpresa")
 g.add_argument("--previsoes", help="padrao: PASTA/saida/previsao/previsoes.csv")
 g.add_argument("--modelo-surpresa", help="padrao: chronos-bolt-tiny se houver, senao persistencia")
@@ -145,17 +153,22 @@ def theil_sen(pts):
 janela_s = a.taxa_janela_min * 60
 taxa = []                                      # (ts, degC/min) onde deu para calcular
 estado = 0                                     # -1 caindo, 0 normal, +1 subindo
+sinal_seguido, seguidas_taxa = 0, 0            # persistencia: sentido atual e quantas leituras nele
 for i, t in enumerate(ts):
     j = bisect.bisect_left(ts, t - janela_s)
     pts = serie[j:i + 1]
-    if len(pts) < a.taxa_min_pontos:
+    if len(pts) < a.taxa_min_pontos or pts[-1][0] - pts[0][0] < a.taxa_cobertura * janela_s:
         continue
     s = theil_sen(pts)
     if s is None:
         continue
     r = s * 60
     taxa.append((t, r))
-    novo = 1 if r > a.taxa_limiar else -1 if r < -a.taxa_limiar else 0
+    bruto = 1 if r > a.taxa_limiar else -1 if r < -a.taxa_limiar else 0
+    seguidas_taxa = seguidas_taxa + 1 if bruto and bruto == sinal_seguido else (1 if bruto else 0)
+    sinal_seguido = bruto
+    # o episodio so comeca depois de --taxa-persistencia leituras seguidas no mesmo sentido
+    novo = bruto if seguidas_taxa >= a.taxa_persistencia else (estado if bruto == estado else 0)
     if novo and novo != estado:
         alarme("taxa", t, "sobe" if novo > 0 else "desce", round(r, 4))
     estado = novo

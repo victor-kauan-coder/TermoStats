@@ -1,0 +1,13 @@
+modelo,conjunto,trecho,n,mae,rmse,erro_max,mae_sobre_persistencia,cobertura_p10_p90,tempo_mediana_ms,tempo_p95_ms
+persistencia,teste,tudo,797,1.0287,1.5328,5.7,1.0,,0.0006,0.001
+tendencia,teste,tudo,797,1.3806,1.9317,6.6261,1.3421,,0.0126,0.0142
+chronos-bolt-tiny,teste,tudo,797,1.1606,1.642,5.5404,1.1282,0.675,13.602,20.5671
+chronos-bolt-small,teste,tudo,797,1.1772,1.6893,6.2013,1.1443,0.6148,23.5201,35.6306
+persistencia,teste,rapida,524,1.1931,1.7111,5.7,1.0,,0.0006,0.0009
+tendencia,teste,rapida,524,1.7114,2.2362,6.6261,1.4344,,0.0126,0.014
+chronos-bolt-tiny,teste,rapida,524,1.3588,1.8496,5.5404,1.1388,0.6775,13.877,20.8272
+chronos-bolt-small,teste,rapida,524,1.3778,1.9154,6.2013,1.1547,0.6317,23.1618,35.4525
+persistencia,teste,estavel,273,0.7132,1.1131,5.4,1.0,,0.0006,0.001
+tendencia,teste,estavel,273,0.7458,1.1382,6.2193,1.0458,,0.0126,0.0142
+chronos-bolt-tiny,teste,estavel,273,0.7801,1.1422,5.2519,1.0939,0.6703,13.2193,20.122
+chronos-bolt-small,teste,estavel,273,0.7923,1.1355,5.2487,1.1109,0.5824,24.0817,36.7793
