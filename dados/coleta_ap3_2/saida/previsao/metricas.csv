@@ -1,0 +1,7 @@
+modelo,conjunto,trecho,n,mae,rmse,erro_max,mae_sobre_persistencia,cobertura_p10_p90,tempo_mediana_ms,tempo_p95_ms
+persistencia,teste,tudo,555,2.0679,2.5828,6.5,1.0,,0.0006,0.0012
+tendencia,teste,tudo,555,3.5805,4.5525,9.6602,1.7315,,0.0132,0.0317
+persistencia,teste,rapida,467,2.0493,2.4618,5.7,1.0,,0.0006,0.001
+tendencia,teste,rapida,467,3.8332,4.7483,9.6602,1.8705,,0.0132,0.0303
+persistencia,teste,estavel,88,2.167,3.1482,6.5,1.0,,0.001,0.0015
+tendencia,teste,estavel,88,2.2397,3.326,6.6705,1.0335,,0.0134,0.0396

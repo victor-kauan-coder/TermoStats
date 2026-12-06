@@ -1,0 +1,13 @@
+evento,data_hora,metodo,detectado,atraso_min,direcao
+ar desligado,2026-11-30 20:23:14,taxa,1,1.5,sobe
+ar desligado,2026-11-30 20:23:14,surpresa,0,,
+ar desligado,2026-11-30 20:23:14,cusum,1,10.4,sobe
+ar desligado,2026-11-30 20:23:14,page-hinkley,1,7.4,sobe
+ar religado,2026-11-30 21:32:01,taxa,1,7.0,desce
+ar religado,2026-11-30 21:32:01,surpresa,1,4.8,desce
+ar religado,2026-11-30 21:32:01,cusum,1,1.0,sobe
+ar religado,2026-11-30 21:32:01,page-hinkley,1,11.9,desce
+ar desligado,2026-12-01 06:01:39,taxa,1,2.2,desce
+ar desligado,2026-12-01 06:01:39,surpresa,1,8.0,sobe
+ar desligado,2026-12-01 06:01:39,cusum,1,19.1,sobe
+ar desligado,2026-12-01 06:01:39,page-hinkley,1,16.1,sobe

@@ -12,9 +12,12 @@ entao evento e leitura ficam no mesmo arquivo e o rotulo da janela sai desse reg
     python evento.py ac_desligado --atraso 20 --obs "anotei 20 s depois"   (o evento foi ha 20 s)
     python evento.py ac_desligado --local          (sem rede: grava em dados/eventos_manual.csv)
     python evento.py ac_desligado --simular        (mostra o JSON e nao envia nada)
+    python evento.py janela aberta --pasta ..\\dados\\coleta_ap3   (texto livre, sem rede, direto
+                                                   no eventos_manual.csv da campanha)
 
 Eventos de ESTADO (mudam o rotulo): ac_ligado, ac_desligado.
-Eventos de CONTEXTO (so ficam anotados): porta_aberta, porta_fechada, outro (use --obs).
+Eventos de CONTEXTO (so ficam anotados): porta_aberta, porta_fechada, outro (use --obs) ou
+qualquer texto livre (as palavras viram um nome so, sem aspas: "janela aberta").
 
 RELOGIO: o instante e o do computador que roda este script. Deixe-o sincronizado
 (timedatectl / "sincronizar agora" no Windows), o mesmo do computador do gravador.
@@ -26,7 +29,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 EVENTOS = ["ac_ligado", "ac_desligado", "porta_aberta", "porta_fechada", "outro"]
 
 p = argparse.ArgumentParser()
-p.add_argument("evento", choices=EVENTOS)
+p.add_argument("evento", nargs="+", help=f"um de {', '.join(EVENTOS)} ou texto livre")
 p.add_argument("--host", help="endereco do broker, sem https://")
 p.add_argument("--usuario", help="usuario da equipe (sem ele, conecta sem login)")
 p.add_argument("--equipe", help="padrao: o usuario")
@@ -36,8 +39,14 @@ p.add_argument("--obs", default="", help="observacao livre (obrigatoria em 'outr
 p.add_argument("--atraso", type=float, default=0, help="o evento foi ha N s (anotado depois)")
 p.add_argument("--observador", default="", help="quem anotou (so no modo --local)")
 p.add_argument("--local", action="store_true", help="nao usa a rede: grava dados/eventos_manual.csv")
+p.add_argument("--pasta", help="com --local (implicito): grava PASTA/eventos_manual.csv, a pasta da campanha")
 p.add_argument("--simular", action="store_true", help="mostra o que enviaria e sai")
 a = p.parse_args()
+a.evento = " ".join(a.evento).strip()
+if not a.evento:
+    p.error("evento vazio")
+if a.pasta:
+    a.local = True
 
 if a.evento == "outro" and not a.obs:
     p.error("'outro' exige --obs")
@@ -53,8 +62,9 @@ if a.simular:
     raise SystemExit(0)
 
 if a.local:                                    # sem rede: o pipeline junta este arquivo com o do broker
-    os.makedirs(os.path.join(AQUI, "dados"), exist_ok=True)
-    caminho = os.path.join(AQUI, "dados", "eventos_manual.csv")
+    pasta = a.pasta or os.path.join(AQUI, "dados")
+    os.makedirs(pasta, exist_ok=True)
+    caminho = os.path.join(pasta, "eventos_manual.csv")
     novo = not os.path.exists(caminho)
     with open(caminho, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)

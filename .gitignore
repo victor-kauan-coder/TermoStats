@@ -22,3 +22,5 @@ __pycache__/
 .vscode/
 observações.txt
 CONSOLIDADO-TermoLOG-AP2.md
+# credenciais do firmware (Wi-Fi, chave do gateway); o modelo fica em secrets.example.h
+secrets.h
